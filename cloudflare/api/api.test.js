@@ -69,6 +69,12 @@ test('relational application, authorization and community boundaries',async t=>{
       assert.deepEqual(await req(one,'/api/private','PUT',data),[200,{revision:1}]);
       assert.equal((await req(one,'/api/private','PUT',data))[0],409);
       assert.equal((await req(two,'/api/state'))[1].state.tasks.length,0);
+      assert.equal((await req(one,'/api/private','PUT',{...data,revision:1,settings:{...data.settings,theme:'amoled',colourTheme:'violet'}}))[0],200);
+      const prefs=(await req(one,'/api/state'))[1].state.settings,otherPrefs=(await req(two,'/api/state'))[1].state.settings;
+      assert.equal(prefs.theme,'amoled');assert.equal(prefs.colourTheme,'violet');assert.equal(prefs.accent,'#ff765d');
+      assert.equal(otherPrefs.theme,'dark');assert.equal(otherPrefs.colourTheme,'covered');
+      assert.equal((await req(one,'/api/private','PUT',{...data,revision:2,settings:{...data.settings,theme:'bad'}}))[0],400);
+      assert.equal((await req(one,'/api/private','PUT',{...data,revision:2,settings:{...data.settings,colourTheme:'url(evil)'}}))[0],400);
       const profile={name:'Alice',username:'alice',college:'Test college',stream:'IT',semester:1,bio:'',avatar:'https://evil.example/image.png',public:true};
       assert.equal((await req(one,'/api/profile','PUT',profile))[0],400);
       profile.avatar='lime';assert.equal((await req(one,'/api/profile','PUT',profile))[0],200);

@@ -1,3 +1,4 @@
+import {modeIds,colourIds} from '../../src/appearance.js';
 import {programIds,programFor,catalogStream,isGroup,REGULATION} from '../../src/curriculum.js';
 import {initial} from '../../src/data.js';
 import {ApiError,requireThat,object,str,bool,int,uuid,choice,list,httpsURL,avatars,kinds,statuses,googleAvatar} from './security.js';
@@ -100,8 +101,8 @@ export async function updateProfile(db,id,v){
 }
 export async function updatePrivate(db,id,v,profile){
   object(v,['revision','settings','exams','tasks','attempts']);const revision=int(v.revision,0,2147483646);
-  const s=object(v.settings,['theme','goal','university','stream','regulation','semester']);
-  const prefs={theme:choice(s.theme,['light','dark']),goal:int(s.goal,1,100),university:str(s.university,100),stream:profile.stream,regulation:str(s.regulation,100),semester:int(s.semester,1,8)};
+  const s=object(v.settings,['theme','colourTheme','goal','university','stream','regulation','semester']);
+  const prefs={theme:choice(s.theme,modeIds),colourTheme:choice(s.colourTheme??'covered',colourIds),goal:int(s.goal,1,100),university:str(s.university,100),stream:profile.stream,regulation:str(s.regulation,100),semester:int(s.semester,1,8)};
   const date=v=>{const date=str(v,10);requireThat(/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date+'T00:00:00Z'))&&new Date(date+'T00:00:00Z').toISOString().slice(0,10)===date,400,'Invalid date');return date;};
   const exams=list(v.exams,200).map(x=>({id:uuid(x.id),name:str(x.name,160),date:date(x.date)}));
   const tasks=list(v.tasks,500).map(x=>({id:uuid(x.id),name:str(x.name,200),date:date(x.date),done:bool(x.done)}));

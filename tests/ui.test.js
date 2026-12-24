@@ -161,3 +161,28 @@ test('student discovery, stable profile ID, privacy panel, icons and messages',a
   document.querySelector('.global-results [data-action="global:resource:resource1"]').click();assert.match(document.querySelector('.article').textContent,/Matrix rank/);
  }finally{await window.happyDOM.close();}
 });
+
+
+test('appearance picker previews modes and syncs personal colour without changing branding',async()=>{
+ const window=new Window({url:'https://covered.example.org'});window.confirm=()=>true;
+ window.document.write('<html><head><meta name="covered-mode" content="production"><meta name="theme-color" content="#10121a"></head><body><div id="app"></div><div id="toast"></div><dialog id="dialog"></dialog></body></html>');
+ Object.assign(globalThis,{window,document:window.document,location:window.location,FormData:window.FormData,confirm:()=>true});
+ const state=initial();state.profile.onboarded=true;state.profile.id='google-student';let revision=0;const calls=[];
+ globalThis.fetch=async(url,options={})=>{
+  if(url==='/api/state')return Response.json({state,revision,catalogRevision:1,admin:true,role:'master',community:true,communityPublishing:true});
+  if(url==='/api/private'){const v=JSON.parse(options.body);calls.push(v);Object.assign(state.settings,v.settings);return Response.json({revision:++revision});}
+  throw Error('Unexpected request '+url);
+ };
+ try{
+  await import('../src/app.js?appearance');await wait(()=>document.querySelector('.shell'));
+  document.querySelector('.top [aria-label="Appearance settings"]').click();
+  assert.equal(document.querySelectorAll('.appearance-mode').length,3);assert.equal(document.querySelectorAll('.appearance-colour').length,8);
+  document.querySelector('[data-appearance-mode="amoled"]').click();assert.ok(document.body.classList.contains('amoled'));assert.equal(document.querySelector('meta[name=theme-color]').content,'#000000');
+  document.querySelector('[data-appearance-colour="violet"]').click();assert.equal(document.querySelector('[data-appearance-colour="violet"]').getAttribute('aria-pressed'),'true');
+  await new Promise(r=>setTimeout(r,350));await wait(()=>calls.length>0);
+  assert.equal(calls.at(-1).settings.theme,'amoled');assert.equal(calls.at(-1).settings.colourTheme,'violet');assert.equal(state.settings.accent,'#ff765d');
+  document.querySelector('[data-appearance-mode="light"]').click();assert.ok(document.body.classList.contains('light'));assert.ok(!document.body.classList.contains('amoled'));
+  document.querySelector('[data-action="close"]').click();await new Promise(r=>setTimeout(r,350));
+  assert.equal(calls.at(-1).settings.theme,'light');
+ }finally{await window.happyDOM.close();}
+});

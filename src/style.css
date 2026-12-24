@@ -136,3 +136,40 @@
 .dm-friend-search{margin:12px 0}
 .dm-list .student-row{min-height:65px}
 @media(max-width:660px){.top .study-plan-shortcut{display:none}.top .top-messages{height:36px;width:36px;border-radius:9px}.top .actions{gap:4px}.top .actions>.btn{flex-shrink:0}.top>div:first-child{min-width:0}.top>div:first-child strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+
+/* Personal appearance palettes. Bright mode has accessible high-contrast colour;
+   AMOLED leaves the actual page and hero panels black. */
+:root{--accent-on:#101018;--hero-bg:#22202a;--hero-ring:#453340;--page-bg:#10121a;background:var(--page-bg)}
+body.light{color-scheme:light;--bg:#f7f9fc;--panel:#ffffff;--panel2:#e9edf4;--line:#d4dce7;--fg:#17212e;--muted:#4e5d70;--green:#176c43;--yellow:#89520b}
+body.amoled{color-scheme:dark;--bg:#000000;--panel:#0b0b0d;--panel2:#121214;--line:#29292c;--fg:#fafafa;--muted:#a6a6ad;--green:#a5e8af;--yellow:#ffce77}
+.mark,.primary{color:var(--accent-on)}
+.hero{background:var(--hero-bg);color:var(--hero-ink,var(--fg));border:1px solid var(--line)}
+.hero:before{border-color:var(--hero-accent,var(--accent));opacity:.12}
+.hero .btn{background:var(--hero-accent,var(--accent));color:var(--hero-on-accent,var(--accent-on));border-color:transparent}
+.ring{background:conic-gradient(var(--hero-accent,var(--accent)) calc(var(--p)*1%),var(--hero-ring) 0)}
+.ring>div{background:var(--hero-bg)}
+.banner{background:repeating-linear-gradient(130deg,color-mix(in srgb,var(--accent) 85%,var(--panel)) 0 35px,color-mix(in srgb,var(--accent) 42%,var(--panel)) 35px 70px,color-mix(in srgb,var(--accent) 17%,var(--panel)) 70px 105px)}
+body.amoled .hero{border-color:var(--line);background:#000}
+body.amoled .side,body.amoled .mobile,body.amoled .top{background:#000}
+body.amoled .hero:before{opacity:.075}
+.appearance-panel{display:grid;gap:14px}
+.appearance-panel h3{margin:3px 0 0;font-size:15px}
+.appearance-modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.appearance-mode{display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 7px 10px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);min-width:0;font-size:12px;text-align:center}
+.appearance-mode[aria-pressed=true],.appearance-colour[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.mode-preview{display:flex;align-items:stretch;gap:4px;background:var(--preview-bg);border:1px solid color-mix(in srgb,var(--preview-ink) 22%,var(--preview-bg));height:65px;width:100%;border-radius:7px;padding:6px}
+.preview-nav{width:21%;border-radius:3px;background:var(--preview-panel);border:1px solid color-mix(in srgb,var(--preview-ink) 13%,var(--preview-panel))}
+.preview-main{display:grid;align-content:center;gap:4px;flex:1;min-width:0}
+.preview-main i{height:7px;background:color-mix(in srgb,var(--preview-ink) 20%,var(--preview-panel));border-radius:3px}
+.preview-main i:first-child{background:var(--accent);height:17px}
+.preview-main i:last-child{width:64%}
+.appearance-colours{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.appearance-colour{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:9px 4px 8px;display:flex;flex-direction:column;align-items:center;gap:7px;font-size:12px;min-width:0}
+.colour-swatch{display:grid;place-items:center;background:var(--swatch);border:1px solid var(--line);width:34px;height:34px;border-radius:50%;color:var(--panel)}
+.colour-swatch span{visibility:hidden;color:var(--accent-on);font-weight:900;font-size:18px}
+.appearance-colour[aria-pressed=true] .colour-swatch span{visibility:visible}
+.appearance-panel p{margin:0}
+.appearance-done{width:100%}
+.top [aria-label="Appearance settings"]{display:grid;place-items:center}
+.top [aria-label="Appearance settings"] .nav-icon{width:19px;height:19px}
+@media(max-width:480px){.appearance-colours{grid-template-columns:repeat(4,minmax(0,1fr))}.appearance-colour{font-size:11px}.appearance-mode{padding:7px 4px;font-size:11px}.mode-preview{height:55px}}

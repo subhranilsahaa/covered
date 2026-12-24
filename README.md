@@ -67,3 +67,6 @@ Roles, bans, and moderation are checked by the server and protected PostgreSQL f
 | `DEPLOYMENT.md` | Setup, staging and verification checklist |
 
 Production migration is staged on the `neon-cloudflare` branch. Do not expose the prototype adapter's identity headers as an authentication mechanism, and do not enable production registration until the deployment checklist is complete.
+
+### Personal appearance
+Open Appearance from the top header or Explore to choose Bright, Dark or AMOLED Black and one of eight colour palettes. Choices sync in your private account settings (including JSON-key accounts), independently of the default site branding.
