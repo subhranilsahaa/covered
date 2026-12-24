@@ -87,3 +87,25 @@ Local Pages+Worker development: put development-only values in `cloudflare/.dev.
 ## Legacy preview
 
 `npm run dev` retains a local-only experience. `npm run build` retains the legacy private host adapter. Do **not** deploy that adapter on a publicly accessible Worker: its identity headers are meaningful only behind the original trusted host. The Supabase reference migration and Amplify preview are kept for migration history, not production use.
+
+## Alternative: deploy using GitHub Actions (no local Cloudflare CLI login)
+
+Use a new or unused Covered staging project in the Cloudflare account. Create a
+custom Cloudflare API token restricted to that one account with **Account →
+Cloudflare Pages → Edit** and **Account → Workers Scripts → Edit**. Do not grant
+zone DNS or unrelated permissions. Add these values in GitHub repository
+Settings → Secrets and variables → Actions → New repository secret:
+
+- `CLOUDFLARE_API_TOKEN` — the scoped deployment token.
+- `CLOUDFLARE_ACCOUNT_ID` — your Cloudflare account ID.
+- `DATABASE_URL` — the restricted `covered_app` Neon connection string.
+- `NEON_AUTH_URL` — the Managed Better Auth base URL for the development branch.
+- `NEON_AUTH_COOKIE_SECRET` — at least 32 random characters.
+
+**Do not put secrets in Git, workflow logs, source files, or chat.** The workflow
+runs only from `neon-cloudflare`, checks the secrets, tests, builds, deploys the
+private Worker, then deploys Pages. It derives the exact app origin from the
+Cloudflare project; it refuses to use an existing Git-integrated or differently
+configured Pages project. If the first run failed from missing secrets, add
+them and rerun the failed job. It does not deploy `main`. Review the printed
+staging URL and add that exact origin to Neon Auth before sign-in testing.
