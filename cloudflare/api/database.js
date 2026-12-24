@@ -47,7 +47,7 @@ export async function workspace(db,user,profile,role){
   const visibleSubjectIds=new Set(visibleSubs.map(s=>s.id)),visibleModuleIds=new Set(mods.filter(m=>visibleSubjectIds.has(m.subject_id)).map(m=>m.id));
   const visibleTopicIds=new Set(ts.filter(t=>visibleModuleIds.has(t.module_id)).map(t=>t.id));
   const visibleResources=admin?resources:resources.filter(r=>!links.some(l=>l.resource_id===r.id)||links.some(l=>l.resource_id===r.id&&visibleTopicIds.has(l.topic_id)));
-  return {revision:p.revision||0,catalogRevision:cfg.catalog_revision||0,admin,role,community:cfg.community_enabled===true&&!id.startsWith('key_'),state:{
+  return {revision:p.revision||0,catalogRevision:cfg.catalog_revision||0,admin,role,community:(cfg.community_enabled===true||role==='master')&&!id.startsWith('key_'),communityPublishing:cfg.community_enabled===true&&!id.startsWith('key_'),state:{
     ...defaults,demo:false,settings:{...defaults.settings,...prefs,name:cfg.site_name||'Covered',accent:cfg.accent||defaults.settings.accent,xp:cfg.xp_topic??10,
       university:c?.university||'MAKAUT',stream,regulation:c?.regulation||(semester===1?REGULATION:prefs.regulation||REGULATION),semester,
       features:{...defaults.settings.features,...(cfg.features||{})}},

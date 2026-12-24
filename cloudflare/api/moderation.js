@@ -25,9 +25,9 @@ export async function staffRoute(db,actor,role,path,method,request,readJSON){
   if(path==='content'&&method==='GET'){
     const url=new URL(request.url),kind=choice(url.searchParams.get('kind')||'post',['post','comment']),status=choice(url.searchParams.get('status')||'published',['published','hidden']),q=str(url.searchParams.get('q')||'',80,{required:false}),offset=int(Number(url.searchParams.get('offset')||0),0,100000);
     const table=kind==='post'?'posts':'comments';
-    const rows=await db.query(`SELECT c.id,c.body,c.status,c.created_at,p.username,COALESCE(a.role,'student') AS role,(p.user_id=$1) AS self
+    const rows=await db.query(`SELECT c.id,c.body,${kind==='post'?'c.title,c.category,':"NULL AS title,NULL AS category,"}c.status,c.created_at,p.username,COALESCE(a.role,'student') AS role,(p.user_id=$1) AS self
       FROM covered.${table} c JOIN covered.profiles p ON p.user_id=c.author_id LEFT JOIN covered.admins a ON a.user_id=p.user_id
-      WHERE c.status=$2 AND ($3='' OR strpos(lower(p.username),lower($3))>0 OR strpos(lower(c.body),lower($3))>0)
+      WHERE c.status=$2 AND ($3='' OR strpos(lower(p.username),lower($3))>0 OR strpos(lower(c.body),lower($3))>0${kind==='post'?" OR strpos(lower(c.title),lower($3))>0":''})
       ORDER BY c.created_at DESC,c.id DESC LIMIT 31 OFFSET $4`,[actor,status,q,offset]);
     return {content:rows.slice(0,30),next:rows.length>30?offset+30:null};
   }

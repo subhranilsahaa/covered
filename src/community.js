@@ -1,59 +1,110 @@
-// Shared UI only; the server is the authority for identity, counts and permissions.
+// Covered discussion UI. Server-authenticated identity and counts are authoritative.
+import {discussionTopics,topicLabel} from './community-topics.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const colors={orange:'#edaa77',lime:'#d4e897',blue:'#9ed0fc',lavender:'#c6baf6',rose:'#efb6cd',slate:'#aeb7c9'};
-export function avatarHTML(name,key,googleURL){if(key==='google'){try{const u=new URL(googleURL);if(u.protocol==='https:'&&u.hostname.endsWith('.googleusercontent.com')&&!u.username&&!u.password)return '<div class="avatar"><img alt="" referrerpolicy="no-referrer" src="'+esc(u.href)+'"></div>';}catch{}}return '<div class="avatar" style="background:'+ (colors[key]||colors.orange)+'">'+esc((name||'S')[0].toUpperCase())+'</div>';}
+const colors={orange:'#edaa77',lime:'#d4e897',blue:'#9ed0fc',lavender:'#efb6cd',rose:'#efb6bd',slate:'#aeb7c9'};
+export function avatarHTML(name,key,googleURL){if(key==='google'){try{const u=new URL(googleURL);if(u.protocol==='https:'&&u.hostname.endsWith('.googleusercontent.com')&&!u.username&&!u.password)return '<div class="avatar"><img alt="" referrerpolicy="no-referrer" src="'+esc(u.href)+'"></div>';}catch{}}return '<div class="avatar" style="background:'+(colors[key]||colors.orange)+'">'+esc((name||'S')[0].toUpperCase())+'</div>';}
 export const roleBadge=role=>role==='master'?'<span class="role-badge master">Master Admin</span>':role==='admin'?'<span class="role-badge delegated">Admin</span>':'';
-const btn=(label,action,cls='')=>'<button class="btn '+cls+'" data-action="'+esc(action)+'">'+esc(label)+'</button>';
+const btn=(label,action,cls='',more='')=>'<button class="btn '+cls+'" data-action="'+esc(action)+'" '+more+'>'+esc(label)+'</button>';
 const date=v=>esc(new Date(v).toLocaleString());
-const link=url=>{try{const u=new URL(url);if(u.protocol==='https:'&&!u.username&&!u.password)return '<a class="postlink" target="_blank" rel="noopener noreferrer nofollow" href="'+esc(u.href)+'">'+esc(u.hostname+' '+u.pathname.slice(0,80))+' ↗</a>';}catch{} return '';};
-export function createCommunity({api,render,toast,modal,close,confirmAction=window.confirm.bind(window),isMaster=()=>false}){
-  let posts=[],next=null,following=false,loading=false,error='',thread=null,comments=[],commentNext=null,blocks=[],view='feed',reports=[],ranking=[],moderationEnabled=false;
+const relative=v=>{const d=Math.max(0,Date.now()-new Date(v).getTime()),m=Math.floor(d/60000);return !Number.isFinite(m)?'':m<1?'Just now':m<60?m+'m ago':m<1440?Math.floor(m/60)+'h ago':m<10080?Math.floor(m/1440)+'d ago':esc(new Date(v).toLocaleDateString());};
+const link=url=>{try{const u=new URL(url);if(u.protocol==='https:'&&!u.username&&!u.password)return '<a class="postlink" target="_blank" rel="noopener noreferrer nofollow" href="'+esc(u.href)+'"><span class="link-icon">↗</span><span class="grow"><strong>'+esc(u.hostname)+'</strong><small>'+esc(u.pathname.slice(0,100))+'</small></span><span>↗</span></a>';}catch{}return '';};
+const scopes=[['all','Everyone'],['programme','My programme'],['college','My college'],['following','Following']];
+const sorts=[['hot','Active'],['new','Newest'],['top','Top voted']];
+export function createCommunity({api,render,toast,modal,close,confirmAction=window.confirm.bind(window),isMaster=()=>false,canPublish=()=>true}){
+  let posts=[],next=null,scope='all',category='all',sort='hot',q='',loading=false,error='',thread=null,comments=[],commentNext=null,blocks=[],view='feed',reports=[],ranking=[],moderationEnabled=false,feedSerial=0,threadSerial=0,commentLoading=false;
+  const merge=(old,more)=>[...new Map([...old,...more].map(x=>[x.id,x])).values()];
   async function load(append=false){
-    if(loading)return;loading=true;error='';render();
-    try{if(view==='blocks')blocks=(await api('/api/community/blocks')).blocks;
-      else{const data=await api('/api/community/feed?following='+following+'&offset='+(append?next||0:0));posts=append?[...posts,...data.posts]:data.posts;next=data.next;}
-    }catch(e){error=e.message;}finally{loading=false;render();}
+    const serial=++feedSerial;loading=true;error='';render();
+    try{
+      if(view==='blocks'){const r=await api('/api/community/blocks');if(serial===feedSerial)blocks=r.blocks;}
+      else{
+        const params=new URLSearchParams({scope,category,sort,q,offset:String(append?next||0:0)});
+        const data=await api('/api/community/feed?'+params);
+        if(serial!==feedSerial)return;posts=append?merge(posts,data.posts):data.posts;next=data.next;
+      }
+    }catch(e){if(serial===feedSerial)error=e.message;}finally{if(serial===feedSerial){loading=false;render();}}
   }
   async function loadThread(post,append=false){
-    thread=post;
-    try{const data=await api('/api/community/comments?post='+encodeURIComponent(post)+'&offset='+(append?commentNext||0:0));comments=append?[...comments,...data.comments]:data.comments;commentNext=data.next;render();}
-    catch(e){toast(e.message);thread=null;render();}
+    const serial=++threadSerial;thread=post;commentLoading=true;render();
+    try{const data=await api('/api/community/comments?post='+encodeURIComponent(post)+'&offset='+(append?commentNext||0:0));if(serial!==threadSerial)return;comments=append?merge(comments,data.comments):data.comments;commentNext=data.next;}
+    catch(e){if(serial===threadSerial){toast(e.message);thread=null;}}finally{if(serial===threadSerial){commentLoading=false;render();}}
   }
-  function composer(){return '<form class="form item" data-form="community:post"><label>Start a discussion<textarea name="body" maxlength="2000" required placeholder="What are you studying? Share a question or useful resource."></textarea></label><label>Resource link (optional)<input name="url" type="url" maxlength="2048" placeholder="https://…"></label><div class="row between"><span class="small muted">Text and HTTPS links only</span><button type="submit" class="btn primary">Publish</button></div></form>';}
-  function commentArea(p){if(thread!==p.id)return '';
-    return '<div class="comment-list">'+comments.map(c=>'<div class="row comment">'+avatarHTML(c.display_name,c.avatar_key,c.google_avatar_url)+'<div class="grow"><b>'+esc(c.display_name)+'</b> '+roleBadge(c.role)+' <span class="small muted">@'+esc(c.username)+'</span><p>'+esc(c.body)+'</p><div class="small muted">'+date(c.created_at)+'</div>'+ (c.own?btn('Remove','community:remove-comment:'+p.id+':'+c.id,'danger'):btn('Report','community:report-comment:'+p.id+':'+c.id))+'</div></div>').join('')+
-      (commentNext!==null?btn('More comments','community:more-comments:'+p.id):'')+'<form class="form" data-form="community:comment:'+esc(p.id)+'"><label>Reply<textarea name="body" maxlength="1000" required placeholder="Write a comment"></textarea></label><button class="btn primary" type="submit">Comment</button></form></div>';
+  function composer(){
+    return '<form class="form discussion-form" data-form="community:post"><label>Discussion topic<select name="category" required>'+discussionTopics.filter(t=>t.id!=='milestones').map(t=>'<option value="'+esc(t.id)+'" '+(category===t.id?'selected':'')+'>'+esc(t.label)+'</option>').join('')+'</select></label><label>Title<input name="title" maxlength="120" required placeholder="Summarise your question or idea"></label><label>Post<textarea name="body" maxlength="2000" rows="5" required placeholder="Add context, ask a question, or share something useful."></textarea></label><label>Resource link (optional)<input name="url" type="url" maxlength="2048" placeholder="https://…"></label><span class="small muted">Text and HTTPS links only · No files or media</span><button type="submit" class="btn primary">Publish discussion</button></form>';
+  }
+  function commentForm(post,parent=null){
+    return '<form class="form discussion-reply" data-form="community:comment:'+esc(post)+(parent?':'+esc(parent):'')+'"><label>'+ (parent?'Your reply':'Join the discussion')+'<textarea name="body" maxlength="1000" required rows="3" placeholder="Write a thoughtful reply…"></textarea></label><button class="btn primary" type="submit">'+(parent?'Reply':'Comment')+'</button></form>';
+  }
+  function commentArea(p){
+    if(thread!==p.id)return '';
+    const byId=new Map(comments.map(c=>[c.id,c])),children=new Map(),roots=[];
+    for(const c of comments){if(c.parent_id&&byId.has(c.parent_id)){if(!children.has(c.parent_id))children.set(c.parent_id,[]);children.get(c.parent_id).push(c);}else roots.push(c);}
+    const draw=(c,depth=0)=>'<div class="thread-comment">'+
+      '<div class="comment-meta">'+avatarHTML(c.display_name,c.avatar_key,c.google_avatar_url)+'<div class="grow"><b>'+esc(c.display_name)+'</b> '+roleBadge(c.role)+'<div class="small muted">@'+esc(c.username)+' · '+relative(c.created_at)+'</div></div></div>'+
+      (c.parent_id&&!byId.has(c.parent_id)?'<div class="small muted">Reply to an unavailable comment</div>':'')+
+      '<p class="post-body">'+esc(c.body)+'</p>'+
+      (canPublish()?'<div class="comment-actions">'+(Number(c.depth??depth)<4?btn('Reply','community:reply:'+p.id+':'+c.id,'ghost'):'')+(c.own?btn('Remove','community:remove-comment:'+p.id+':'+c.id,'ghost danger'):btn('Report','community:report-comment:'+p.id+':'+c.id,'ghost'))+'</div>':'')+
+      (depth<4&&children.has(c.id)?'<div class="thread-children">'+children.get(c.id).map(k=>draw(k,depth+1)).join('')+'</div>':'')+'</div>';
+    return '<section class="discussion-thread"><div class="row between"><h3>Discussion</h3>'+btn('Close','community:thread:'+p.id,'ghost')+'</div>'+
+      (canPublish()?commentForm(p.id):'')+
+      (commentLoading?'<div class="small muted">Loading replies…</div>':'')+
+      (roots.length?roots.map(c=>draw(c)).join(''):!commentLoading?'<div class="small muted thread-empty">No replies yet.</div>':'')+
+      (commentNext!==null?btn('More replies','community:more-comments:'+p.id):'')+'</section>';
+  }
+  function postCard(p){
+    const myVote=Number(p.my_vote??(p.reacted?1:0)),score=Number(p.score??p.reactions??0),cat=p.category||'general';
+    const disabled=!canPublish()?'disabled':'';
+    const voteButton=(v,icon,label)=>'<button type="button" class="vote-button '+(myVote===v?(v===1?'voted-up':'voted-down'):'')+'" data-action="community:vote:'+esc(p.id)+':'+v+'" aria-label="'+label+'" aria-pressed="'+(myVote===v)+'" '+disabled+'>'+icon+'</button>';
+    return '<article class="discussion-card"><div class="discussion-main"><div class="vote-rail">'+voteButton(1,'↑','Upvote')+'<strong aria-label="Post score">'+esc(Number.isFinite(score)?score:0)+'</strong>'+voteButton(-1,'↓','Downvote')+'</div><div class="discussion-body">'+
+      '<div class="discussion-meta"><span class="discussion-topic topic-'+esc(cat)+'">'+esc(topicLabel(cat))+'</span><span class="small muted">'+relative(p.created_at)+'</span></div>'+
+      '<h2>'+esc(p.title||'Discussion')+'</h2><div class="discussion-author">'+avatarHTML(p.display_name,p.avatar_key,p.google_avatar_url)+'<span><b>'+esc(p.display_name)+'</b> '+roleBadge(p.role)+'<span class="small muted"> @'+esc(p.username)+(p.stream?' · '+esc(p.stream):'')+'</span></span></div>'+
+      '<p class="post-body">'+esc(p.body)+'</p>'+link(p.external_url)+
+      '<div class="discussion-actions">'+btn('◉ '+Number(p.comments||0)+' comments','community:thread:'+p.id,thread===p.id?'primary':'ghost')+
+      (canPublish()?(p.own?btn('Remove','community:remove:'+p.id,'ghost danger'):btn(p.following?'Following':'Follow','community:follow:'+p.username+':'+(p.following?'0':'1'),'ghost')+btn('Report','community:report:'+p.id,'ghost')+btn('Block','community:block:'+p.username,'ghost')):'')+
+      '</div></div></div>'+commentArea(p)+'</article>';
   }
   function page(){
-    if(view==='blocks')return '<div class="subpage"><h1>Blocked students</h1><p>Blocked accounts and their posts are hidden from you.</p>'+btn('Back to feed','community:feed')+(error?'<div class="notice">'+esc(error)+'</div>':'')+'<div class="list">'+(blocks.length?blocks.map(b=>'<div class="item row"><div class="grow"><b>'+esc(b.display_name)+'</b><div class="small muted">@'+esc(b.username)+'</div></div>'+btn('Unblock','community:unblock:'+b.username)+'</div>').join(''):'<div class="empty">No blocked accounts.</div>')+'</div></div>';
-    return '<div class="subpage"><h1>Community</h1><p>Discuss coursework, share links and celebrate real study milestones.</p>'+composer()+'<div class="filterline">'+btn('Everyone','community:everyone',!following?'primary':'')+btn('Following','community:following',following?'primary':'')+btn('Blocked accounts','community:blocks')+btn('Refresh','community:refresh')+'</div>'+(error?'<div class="notice">'+esc(error)+'</div>':'')+
-      '<div class="list">'+posts.map(p=>'<article class="item post"><div class="row">'+avatarHTML(p.display_name,p.avatar_key,p.google_avatar_url)+'<div class="grow"><b>'+esc(p.display_name)+'</b> '+roleBadge(p.role)+'<div class="small muted">@'+esc(p.username)+' · '+date(p.created_at)+'</div></div>'+(p.own?'':btn(p.following?'Following':'Follow','community:follow:'+p.username+':'+(p.following?'0':'1')))+ '</div>'+(p.milestone_topic_id?'<div class="tag post-tag">✦ Study milestone</div>':'')+'<p class="post-body">'+esc(p.body)+'</p>'+link(p.external_url)+'<div class="post-actions">'+btn((p.reacted?'♥':'♡')+' '+p.reactions,'community:react:'+p.id+':'+(p.reacted?'0':'1'),p.reacted?'primary':'')+btn('Comments '+p.comments,'community:thread:'+p.id)+(p.own?btn('Remove','community:remove:'+p.id,'danger'):btn('Report','community:report:'+p.id)+btn('Block','community:block:'+p.username,'danger'))+'</div>'+commentArea(p)+'</article>').join('')+(loading?'<div class="notice">Loading community…</div>':(!posts.length?'<div class="empty">No posts yet.</div>':''))+(next!==null&&!loading?btn('Load more','community:more'):'')+'</div></div>';
+    if(view==='blocks')return '<div class="subpage"><h1>Blocked students</h1><p>Blocked accounts and their posts are hidden from you.</p>'+btn('Back to discussions','community:feed')+(error?'<div class="notice">'+esc(error)+'</div>':'')+'<div class="list">'+(blocks.length?blocks.map(b=>'<div class="item row"><div class="grow"><b>'+esc(b.display_name)+'</b><div class="small muted">@'+esc(b.username)+'</div></div>'+btn('Unblock','community:unblock:'+b.username)+'</div>').join(''):'<div class="empty">No blocked accounts.</div>')+'</div></div>';
+    return '<div class="subpage community-space"><header class="community-heading"><div><h1>Student discussions</h1><p>Ask questions, share resources, and learn together.</p></div>'+(canPublish()?btn('＋ New post','community:compose','primary'):'')+'</header>'+
+      (!canPublish()?'<div class="notice">Master Admin preview · Student publishing is disabled. Enable it in Admin studio → Reports when ready.</div>':'')+
+      '<div class="discussion-toolbar"><div class="discussion-scopes">'+scopes.map(([id,label])=>btn(label,'community:scope:'+id,scope===id?'selected-scope':'ghost')).join('')+'</div>'+
+      '<div class="discussion-topics">'+[['all','All topics'],...discussionTopics.map(t=>[t.id,t.label])].map(([id,label])=>btn(label,'community:category:'+id,category===id?'selected-topic':'ghost')).join('')+'</div>'+
+      '<div class="discussion-filters"><form class="discussion-search" data-form="community:search"><input maxlength="120" name="q" value="'+esc(q)+'" placeholder="Search discussions" aria-label="Search discussions"><button class="btn" type="submit">Search</button></form>'+
+      '<label class="sort-control"><span class="small muted">Sort by</span><select aria-label="Sort discussions" id="discussion-sort">'+sorts.map(([id,label])=>'<option value="'+id+'" '+(sort===id?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'+btn('Refresh','community:refresh','ghost')+(canPublish()?btn('Blocked','community:blocks','ghost'):'')+'</div></div>'+
+      (error?'<div class="notice" role="alert">'+esc(error)+'</div>':'')+
+      '<div class="discussion-list">'+posts.map(postCard).join('')+(loading?'<div class="notice">Loading discussions…</div>':(!posts.length?'<div class="empty"><strong>No discussions here yet.</strong><span>Try another topic or filter'+(canPublish()?', or start the conversation.':'.')+'</span></div>':''))+'</div>'+
+      (next!==null&&!loading?btn('Load more discussions','community:more'):'')+'</div>';
   }
   async function moderationLoad(){try{const data=await api('/api/community/moderation');reports=data.reports;moderationEnabled=data.enabled;render();}catch(e){toast(e.message);}}
-  function moderationPage(){return '<div class="item row between"><div><h3>Community publishing</h3><p class="muted small">'+(moderationEnabled?'Enabled':'Disabled')+' · Enable only after testing authentication and moderation.</p></div>'+(isMaster()?btn(moderationEnabled?'Disable':'Enable','community:enable:'+(moderationEnabled?'0':'1'),moderationEnabled?'danger':'primary'):'<span class="small muted">Master Admin only</span>')+'</div><div class="sectionhead"><h2>Open reports</h2>'+btn('Refresh','community:moderation')+'</div><div class="list">'+(reports.length?reports.map(r=>'<div class="item"><div class="small muted">@'+esc(r.username)+' · '+date(r.created_at)+'</div><p><b>Reported content</b></p><p class="post-body">'+esc(r.comment_body||r.post_body)+'</p><p><b>Reason:</b> '+esc(r.reason)+'</p><div class="post-actions">'+btn('Hide content','community:moderate:'+r.id+':hide','danger')+btn('Dismiss report','community:moderate:'+r.id+':dismiss')+'</div></div>').join(''):'<div class="empty">No open reports.</div>')+'</div>';}
+  function moderationPage(){return '<div class="item row between"><div><h3>Community publishing</h3><p class="muted small">'+(moderationEnabled?'Enabled':'Disabled')+' · Enable only after testing authentication and moderation.</p></div>'+(isMaster()?btn(moderationEnabled?'Disable':'Enable','community:enable:'+(moderationEnabled?'0':'1'),moderationEnabled?'danger':'primary'):'<span class="small muted">Master Admin only</span>')+'</div><div class="sectionhead"><h2>Open reports</h2>'+btn('Refresh','community:moderation')+'</div><div class="list">'+(reports.length?reports.map(r=>'<div class="item"><div class="small muted">@'+esc(r.username)+' · '+date(r.created_at)+'</div><p><b>'+esc(r.post_title||'Reported content')+'</b></p><p class="post-body">'+esc(r.comment_body||r.post_body)+'</p><p><b>Reason:</b> '+esc(r.reason)+'</p><div class="post-actions">'+btn('Hide content','community:moderate:'+r.id+':hide','danger')+btn('Dismiss report','community:moderate:'+r.id+':dismiss')+'</div></div>').join(''):'<div class="empty">No open reports.</div>')+'</div>';}
   async function rankingLoad(){try{ranking=(await api('/api/community/leaderboard')).students;render();}catch(e){toast(e.message);}}
-  function rankingPage(){return '<div class="subpage"><h1>Leaderboard</h1><p>Students who choose to share their study XP.</p><div class="list">'+(ranking.length?ranking.map((p,i)=>'<div class="item row"><b>'+ (i+1)+'</b>'+avatarHTML(p.display_name,p.avatar_key,p.google_avatar_url)+'<div class="grow"><b>'+esc(p.display_name)+'</b> '+roleBadge(p.role)+'<div class="muted small">@'+esc(p.username)+' · '+esc(p.college||'')+'</div></div><b>'+p.xp+' XP</b></div>').join(''):'<div class="empty">No students have opted in.</div>')+'</div></div>';}
+  function rankingPage(){return '<div class="subpage"><h1>Leaderboard</h1><p>Students who choose to share their study XP.</p><div class="list">'+(ranking.length?ranking.map((p,i)=>'<div class="item row"><b>'+ (i+1)+'</b>'+avatarHTML(p.display_name,p.avatar_key,p.google_avatar_url)+'<div class="grow"><b>'+esc(p.display_name)+'</b> '+roleBadge(p.role)+'<div class="small muted">@'+esc(p.username)+' · '+esc(p.college||'')+'</div></div><b>'+esc(p.xp)+' XP</b></div>').join(''):'<div class="empty">No students have opted in.</div>')+'</div></div>';}
   async function post(path,body,method='POST'){return api('/api/community/'+path,method,body);}
+  function resetThread(){threadSerial++;thread=null;comments=[];commentNext=null;}
+  async function setSort(value){if(!sorts.some(([id])=>id===value))return;sort=value;resetThread();await load();}
   async function action(action){
     const [kind,id,value]=action.split(':');
     try{
-      if(kind==='everyone'||kind==='following'||kind==='feed'){view='feed';following=kind==='following';thread=null;return load();}
-      if(kind==='blocks'){view='blocks';thread=null;return load();}
+      if(kind==='scope'||kind==='everyone'||kind==='following'||kind==='feed'){view='feed';scope=kind==='scope'?id:kind==='following'?'following':'all';resetThread();return load();}
+      if(kind==='category'){category=id;resetThread();return load();}
+      if(kind==='blocks'){view='blocks';resetThread();return load();}
       if(kind==='refresh')return load();
       if(kind==='more')return load(true);
-      if(kind==='thread'){if(thread===id){thread=null;render();}else{comments=[];await loadThread(id);}return;}
+      if(kind==='thread'){if(thread===id){resetThread();render();}else{comments=[];commentNext=null;await loadThread(id);}return;}
       if(kind==='more-comments')return loadThread(id,true);
       if(kind==='moderation')return moderationLoad();
-      if(kind==='enable'){if(!confirmAction(value==='1'||id==='1'?'Enable community publishing?':'Disable community publishing?'))return;await post('enable',{enabled:id==='1'},'PUT');location.reload();return;}
+      if(kind==='enable'){if(!isMaster()||!confirmAction(id==='1'?'Enable student discussions?':'Disable community publishing?'))return;await post('enable',{enabled:id==='1'},'PUT');location.reload();return;}
       if(kind==='moderate'){if(!confirmAction('Apply this moderation decision?'))return;await post('moderation',{id,decision:value});return moderationLoad();}
-      if(kind==='report'||kind==='report-comment'){
-        return modal('Report content','<form class="form" data-form="community:report:'+esc(id)+(value?':'+esc(value):'')+'"><label>Reason<textarea name="reason" required maxlength="500"></textarea></label><button class="btn primary" type="submit">Submit report</button></form>');
-      }
+      if(!canPublish())return;
+      if(kind==='compose')return modal('Start a discussion',composer());
+      if(kind==='reply')return modal('Reply to comment',commentForm(id,value));
+      if(kind==='report'||kind==='report-comment')return modal('Report content','<form class="form" data-form="community:report:'+esc(id)+(value?':'+esc(value):'')+'"><label>Reason<textarea name="reason" required maxlength="500"></textarea></label><button class="btn primary" type="submit">Submit report</button></form>');
       if(kind==='follow')await post('follow',{username:id,active:value==='1'});
+      else if(kind==='vote'){const p=posts.find(x=>x.id===id);if(!p)return;const vote=Number(value),current=Number(p.my_vote??(p.reacted?1:0));await post('vote',{postId:id,vote:current===vote?0:vote});}
       else if(kind==='react')await post('reaction',{postId:id,active:value==='1'});
-      else if(kind==='block'||kind==='unblock'){if(kind==='block'&&!confirmAction('Block this account? You will no longer see each other’s posts.'))return;await post('block',{username:id,active:kind==='block'});thread=null;}
-      else if(kind==='remove'||kind==='remove-comment'){if(!confirmAction('Remove this content?'))return;await post('remove',{postId:id,commentId:value||null});if(kind==='remove-comment')await loadThread(id);else thread=null;}
-      else if(kind==='milestone'){if(!confirmAction('Share this study milestone to the community?'))return;await post('milestone',{topicId:id});toast('Milestone shared');return;}
+      else if(kind==='block'||kind==='unblock'){if(kind==='block'&&!confirmAction('Block this account? You will no longer see each other’s discussion posts.'))return;await post('block',{username:id,active:kind==='block'});resetThread();}
+      else if(kind==='remove'||kind==='remove-comment'){if(!confirmAction('Remove this content?'))return;await post('remove',{postId:id,commentId:value||null});if(kind==='remove-comment')await loadThread(id);else resetThread();}
+      else if(kind==='milestone'){if(!confirmAction('Share this milestone to student discussions?'))return;await post('milestone',{topicId:id});toast('Milestone shared');return;}
       else return;
       await load();
     }catch(e){toast(e.message);}
@@ -61,11 +112,12 @@ export function createCommunity({api,render,toast,modal,close,confirmAction=wind
   async function submit(form){
     const [,kind,id,value]=form.dataset.form.split(':'),v=Object.fromEntries(new FormData(form)),button=form.querySelector('button[type=submit]');if(button)button.disabled=true;
     try{
-      if(kind==='post')await post('post',{body:v.body,url:v.url});
-      if(kind==='comment'){await post('comment',{postId:id,body:v.body});await loadThread(id);}
+      if(kind==='search'){q=v.q||'';resetThread();await load();return;}
+      if(!canPublish())return;
+      if(kind==='post'){await post('post',{title:v.title,category:v.category,body:v.body,url:v.url});close();scope='all';category=v.category;sort='new';q='';resetThread();await load();toast('Discussion published');return;}
+      if(kind==='comment'){await post('comment',{postId:id,parentId:value||null,body:v.body});if(value)close();await loadThread(id);await load();toast('Reply published');return;}
       if(kind==='report'){await post('report',{postId:id,commentId:value||null,reason:v.reason});close();toast('Report submitted');return;}
-      form.reset();await load();toast('Published');
     }catch(e){toast(e.message);}finally{if(button)button.disabled=false;}
   }
-  return {page,load,action,submit,moderationPage,moderationLoad,rankingPage,rankingLoad};
+  return {page,load,action,submit,setSort,moderationPage,moderationLoad,rankingPage,rankingLoad};
 }

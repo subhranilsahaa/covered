@@ -41,9 +41,9 @@ Creates the production-mode frontend in `web-dist/`. Unlike the local preview, t
 
 ## Community
 
-Text discussions and optional HTTPS links only. Students can comment, react, follow, block, report and voluntarily share database-generated study milestones. Choose a predefined avatar or the Google profile image from the verified identity session. No custom image URLs, banners, media buckets, attachments or file-upload APIs. Markdown article source is displayed as safe plain text; rich formatting is a future enhancement.
+Text discussions and optional HTTPS links only. The discussion feed has titled posts, seven academic topics, active/new/top-voted sorting, search, all/programme/college/following filters, reversible up/down votes and nested replies (up to four levels). Students can follow, block, report and voluntarily share database-generated study milestones. The college and programme filters use self-reported profiles, not verified private membership. Choose a predefined avatar or the Google profile image from the verified identity session. No custom image URLs, banners, media buckets, attachments or file-upload APIs. Markdown article source is displayed as safe plain text; rich formatting is a future enhancement.
 
-Community is **disabled by default** until authentication, moderation and permissions are verified on staging.
+Community is **disabled by default** until authentication, moderation and permissions are verified on staging. Master Admin can preview the discussion feed while publishing is disabled, then enable it in Admin studio → Reports.
 
 ## Administrative roles
 - **Master Admin:** the single owner account. Can promote and demote verified Google students, manage curriculum and global settings, toggle community publishing, publish resources, moderate content, suspend/restore accounts, and review the audit log.

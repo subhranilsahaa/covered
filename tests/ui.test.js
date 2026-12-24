@@ -80,3 +80,37 @@ test('staff UI exposes Master-only promotion and settings, delegates resources a
     }finally{await window.happyDOM.close();}
   }
 });
+
+test('discussion feed filters, composer, reversible voting and threaded reply controls',async()=>{
+  const window=new Window({url:'https://covered.example.org'});window.confirm=()=>true;
+  window.document.write('<html><head><meta name="covered-mode" content="production"></head><body><div id="app"></div><div id="toast"></div><dialog id="dialog"></dialog></body></html>');
+  Object.assign(globalThis,{window,document:window.document,location:window.location,FormData:window.FormData,confirm:()=>true});
+  const state=initial();state.demo=false;state.profile.onboarded=true;
+  const post={id:'post1',title:'Matrices study help',category:'study-help',body:'How do I calculate rank?',display_name:'Classmate',username:'classmate',avatar_key:'blue',created_at:new Date().toISOString(),score:0,my_vote:0,comments:2,own:false,following:false};
+  const calls=[];
+  globalThis.fetch=async (url,options={})=>{
+    const path=url.split('?')[0],body=options.body?JSON.parse(options.body):null;calls.push({path,url,body});
+    if(path==='/api/state')return Response.json({state,revision:0,catalogRevision:1,admin:false,role:'student',community:true,communityPublishing:true});
+    if(path==='/api/community/feed')return Response.json({posts:[post],next:null,publishing:true});
+    if(path==='/api/community/vote'){post.score=body.vote;post.my_vote=body.vote;return Response.json({ok:true});}
+    if(path==='/api/community/comments')return Response.json({comments:[{id:'parent',parent_id:null,depth:0,body:'Try elementary row operations.',display_name:'Classmate',username:'classmate',created_at:post.created_at},{id:'child',parent_id:'parent',depth:1,body:'Thanks!',display_name:'Student',username:'student',created_at:post.created_at}],next:null});
+    return Response.json({ok:true});
+  };
+  try{
+    await import('../src/app.js?discussion-upgrade');await wait(()=>document.querySelector('.shell'));
+    document.querySelector('[data-action="go:community"]').click();await wait(()=>document.querySelector('.discussion-card'));
+    assert.equal(document.querySelector('.discussion-card h2').textContent,post.title);assert.equal(document.querySelector('.discussion-topic').textContent,'Study help');
+    document.querySelector('[data-action="community:category:study-help"]').click();await wait(()=>calls.some(x=>x.url.includes('category=study-help')));
+    const select=document.querySelector('#discussion-sort');select.value='top';select.dispatchEvent(new window.Event('change',{bubbles:true}));
+    await wait(()=>calls.some(x=>x.url.includes('sort=top')));
+    document.querySelector('[data-action="community:vote:post1:1"]').click();await wait(()=>document.querySelector('.voted-up'));
+    assert.equal(post.score,1);
+    document.querySelector('[data-action="community:vote:post1:1"]').click();await wait(()=>post.score===0);
+    document.querySelector('[data-action="community:thread:post1"]').click();await wait(()=>document.querySelector('.thread-children'));
+    assert.match(document.querySelector('.thread-children').textContent,/Thanks!/);
+    document.querySelector('[data-action="community:reply:post1:parent"]').click();
+    assert.ok(document.querySelector('[data-form="community:comment:post1:parent"]'));document.querySelector('[data-action="close"]').click();
+    document.querySelector('[data-action="community:compose"]').click();assert.ok(document.querySelector('form[data-form="community:post"] input[name="title"]'));assert.ok(document.querySelector('form[data-form="community:post"] select[name="category"]'));
+    assert.equal(document.querySelector('option[value="milestones"]'),null);
+  }finally{await window.happyDOM.close();}
+});

@@ -15,6 +15,7 @@ psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/003_catalog.sql
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/004_onboarding_sem1.sql
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/005_json_login.sql
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/006_admin_roles.sql
+psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/007_discussion_feed.sql
 ```
 
 If 001 was already applied, run only the unapplied migrations. The migrations are intentionally not silently repeatable. Keep migration state and backups. Migration 004 installs the uploaded MAKAUT Semester I catalogue; the old illustrative syllabus is **not** seeded as official content. The migration is non-destructive and existing profiles go through setup once; existing progress survives.
@@ -119,3 +120,5 @@ them and rerun the failed job. It does not deploy `main`. Review the printed
 staging URL and add that exact origin to Neon Auth before sign-in testing.
 
 JSON login: Keep the downloaded key file private (it is a high-entropy bearer credential). The Worker stores only SHA-256 hashes, separate seven-day session hashes, and rate-limits account creation/login by keyed network-source hashes. No password or recovery email exists. Community access remains Google-only. Test key creation, sign-out, re-import and account isolation before public launch.
+
+Test discussion categories, scope, sorting, one reversible vote per user (no XP award), and reply parent validation. Master Admin can preview without opening student publishing; toggle publishing only after real browser sign-in and moderation review.

@@ -25,7 +25,7 @@ const topic=crypto.randomUUID(),hidden=crypto.randomUUID(),sid=crypto.randomUUID
 let a,b;
 test('relational application, authorization and community boundaries',async t=>{
   try{
-    for(const file of ['001_core.sql','002_application.sql','003_catalog.sql','004_onboarding_sem1.sql','005_json_login.sql','006_admin_roles.sql'])await db.exec(await fs.readFile(new URL('../../neon/'+file,import.meta.url),'utf8'));
+    for(const file of ['001_core.sql','002_application.sql','003_catalog.sql','004_onboarding_sem1.sql','005_json_login.sql','006_admin_roles.sql','007_discussion_feed.sql'])await db.exec(await fs.readFile(new URL('../../neon/'+file,import.meta.url),'utf8'));
     await t.test('reject unauthenticated, spoofed and cross-origin requests',async()=>{
       assert.equal((await req(null,'/api/state','GET',undefined,{'oai-authenticated-user-id':one}))[0],401);
       assert.equal((await req(one,'/api/progress','PUT',{topicId:topic,completed:true},{Origin:'https://evil.example'}))[0],403);
@@ -190,6 +190,27 @@ test('relational application, authorization and community boundaries',async t=>{
       assert.equal((await req(admin,'/api/admin/users/role','PUT',{username:two,promote:false}))[0],200);
       assert.equal((await req(two,'/api/state'))[1].role,'student');
       assert.equal((await req(two,'/api/admin/users'))[0],403);
+    });
+    await t.test('discussion categories, scoped sorting, reversible voting and nested replies',async()=>{
+      const postData={title:'Need help with matrices',body:'How should I study rank?',category:'study-help',url:'https://example.org/math'};
+      assert.equal((await req(one,'/api/community/post','POST',postData))[0],200);
+      assert.equal((await req(one,'/api/community/post','POST',{...postData,category:'milestones'}))[0],400);
+      const feed=(await req(two,'/api/community/feed?category=study-help&scope=programme&sort=new&q=matrices'))[1];
+      assert.equal(feed.posts.length,1);const p=feed.posts[0];assert.equal(p.title,postData.title);assert.equal(p.category,'study-help');
+      assert.equal((await req(two,'/api/community/feed?category=exams'))[1].posts.length,0);
+      assert.equal((await req('cse-student','/api/community/feed?category=study-help&scope=programme'))[1].posts.length,1); // switched to IT
+      for(const [vote,expected] of [[1,1],[1,1],[-1,-1],[0,0]]){
+        assert.equal((await req(two,'/api/community/vote','POST',{postId:p.id,vote}))[0],200);
+        const result=(await req(two,'/api/community/feed?category=study-help&sort=top'))[1].posts[0];assert.equal(result.score,expected);assert.equal(result.my_vote,vote);
+      }
+      assert.equal((await req(two,'/api/community/vote','POST',{postId:p.id,vote:99}))[0],400);
+      assert.equal((await req(two,'/api/community/comment','POST',{postId:p.id,body:'Try row reduction'}))[0],200);
+      const parent=(await req(one,'/api/community/comments?post='+p.id))[1].comments[0];assert.equal(parent.depth,0);
+      assert.equal((await req(one,'/api/community/comment','POST',{postId:p.id,body:'Thank you!',parentId:parent.id}))[0],200);
+      const tree=(await req(two,'/api/community/comments?post='+p.id))[1].comments;assert.equal(tree.length,2);assert.equal(tree[1].parent_id,parent.id);assert.equal(tree[1].depth,1);
+      const other=(await req(one,'/api/community/feed?category=general'))[1].posts.find(x=>x.id!==p.id);
+      assert.equal((await req(one,'/api/community/comment','POST',{postId:other.id,body:'Wrong thread',parentId:parent.id}))[0],404);
+      const after=(await req(two,'/api/community/feed?category=study-help'))[1].posts[0];assert.equal(after.comments,2);
     });
     await t.test('safe URL validation and server write rate limit',async()=>{
       assert.throws(()=>httpsURL('https://user:secret@example.org'));assert.throws(()=>httpsURL('data:text/html,hello'));assert.equal(httpsURL('https://example.org/'), 'https://example.org/');

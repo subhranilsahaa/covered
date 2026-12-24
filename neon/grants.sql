@@ -20,3 +20,5 @@ GRANT INSERT,DELETE ON covered.key_sessions TO covered_app;
 GRANT INSERT,UPDATE,DELETE ON covered.key_auth_limits TO covered_app;
 -- Role changes, bans, and moderation only through protected, audited functions.
 GRANT EXECUTE ON FUNCTION covered.staff_role(text),covered.change_admin_role(text,text,boolean),covered.change_ban(text,text,boolean,text),covered.moderate_content(text,text,uuid,boolean,text),covered.resolve_report(text,uuid,boolean) TO covered_app;
+-- Each student has one up/down vote per post; only the direction can be changed.
+GRANT UPDATE(vote) ON covered.reactions TO covered_app;
