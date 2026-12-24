@@ -23,6 +23,9 @@ test('production UI gates sign-in, uses scoped API and renders escaped community
   };
   try{
     await import('../src/app.js?unauthenticated');await wait(()=>document.querySelector('#google-login'));
+    assert.equal(document.querySelector(".auth-card h1").textContent,"More than just classes.");
+    assert.match(document.querySelector(".auth-card .brand").textContent,/backrow/i);
+    assert.ok(document.querySelector(".auth-card .mark svg"));
     assert.equal(document.querySelector('.shell'),null);assert.ok(document.querySelector('#key-create'));assert.ok(document.querySelector('#key-login'));
     signedIn=true;
     // Fresh document simulates reloading after OAuth.

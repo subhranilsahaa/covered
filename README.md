@@ -1,4 +1,6 @@
-# Covered
+# Backrow
+
+More than just classes.
 
 **Live staging website:** [covered-auy.pages.dev](https://covered-auy.pages.dev/)
 
@@ -43,7 +45,7 @@ Creates the production-mode frontend in `web-dist/`. Unlike the local preview, t
 
 Text discussions and optional HTTPS links only. The discussion feed has titled posts, seven academic topics, active/new/top-voted sorting, search, all/programme/college/following filters, reversible up/down votes and nested replies (up to four levels). Students can follow, block, report and voluntarily share database-generated study milestones. The college and programme filters use self-reported profiles, not verified private membership. Choose a predefined avatar or the Google profile image from the verified identity session. No custom image URLs, banners, media buckets, attachments or file-upload APIs. Markdown article source is displayed as safe plain text; rich formatting is a future enhancement.
 
-Student discovery uses custom unique usernames and permanent public student IDs. Private accounts require approval of follow requests; approved followers can view profile details, posts and connections. Study activity sharing is opt-in, DMs can be disabled, and both-way accepted follows are required to message. A top-right Messages shortcut opens a searchable mutual-friends list or recent chats, including friends with no prior conversation. Messages disappear after seven days (hourly scheduled database purge); they are text-only, not end-to-end encrypted, and copies/backup history may persist. Blocking removes follows and prevents either party from viewing or messaging the other. Explore Covered has outline navigation icons. Global search prioritizes student matches, then discussion results and published academic resources within the loaded workspace.
+Student discovery uses custom unique usernames and permanent public student IDs. Private accounts require approval of follow requests; approved followers can view profile details, posts and connections. Study activity sharing is opt-in, DMs can be disabled, and both-way accepted follows are required to message. A top-right Messages shortcut opens a searchable mutual-friends list or recent chats, including friends with no prior conversation. Messages disappear after seven days (hourly scheduled database purge); they are text-only, not end-to-end encrypted, and copies/backup history may persist. Blocking removes follows and prevents either party from viewing or messaging the other. Explore Backrow has outline navigation icons. Global search prioritizes student matches, then discussion results and published academic resources within the loaded workspace.
 
 New installations have community **disabled by default** until authentication, moderation and permissions are verified on staging. Master Admin can preview the discussion feed while publishing is disabled, then enable it in Admin studio → Reports.
 

@@ -31,13 +31,22 @@ if(!pages){
 // Do not deploy into a project configured for a different branch or a different repo.
 if(!pages||pages.production_branch!==branch||pages.source)throw new Error('Existing Pages project is not a Covered staging Direct Upload project. Review it in Cloudflare.');
 if(!/^[a-z0-9-]+\.pages\.dev$/i.test(pages.subdomain))throw new Error('Invalid Pages subdomain.');
+// Bind the extra origin only once this Pages project reports it as active.
+const customDomain='backrow.site';
+const customOrigin={};
+if(pages.domains?.includes(customDomain)){
+  const response=await fetch('https://api.cloudflare.com/client/v4/accounts/'+account+'/pages/projects/'+project+'/domains/'+customDomain,{headers:{Authorization:'Bearer '+token}});
+  if(!response.ok)throw new Error('Cannot verify Backrow domain status.');
+  const domain=(await response.json()).result;
+  if(domain?.name===customDomain && domain.status==='active')customOrigin.BACKROW_ORIGIN='https://'+customDomain;
+}
 const APP_ORIGIN='https://'+pages.subdomain;
 const dir=await mkdtemp(join(tmpdir(),'covered-deploy-'));
 try{
   const file=join(dir,'secrets.json');
-  await writeFile(file,JSON.stringify({DATABASE_URL,NEON_AUTH_URL,NEON_AUTH_COOKIE_SECRET,APP_ORIGIN}),{mode:0o600});
+  await writeFile(file,JSON.stringify({DATABASE_URL,NEON_AUTH_URL,NEON_AUTH_COOKIE_SECRET,APP_ORIGIN,...customOrigin}),{mode:0o600});
   wrangler('deploy','--config','cloudflare/wrangler.toml','--secrets-file',file);
   wrangler('pages','deploy','web-dist','--project-name',project,'--branch',branch);
-  console.log('Covered staging URL: '+APP_ORIGIN);
+  console.log('Backrow staging URL: '+APP_ORIGIN);
   console.log('Add this exact origin to Neon Auth trusted domains before testing OAuth.');
 }finally{await rm(dir,{recursive:true,force:true});}

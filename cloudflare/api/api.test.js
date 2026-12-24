@@ -26,6 +26,15 @@ let a,b;
 test('relational application, authorization and community boundaries',async t=>{
   try{
     for(const file of ['001_core.sql','002_application.sql','003_catalog.sql','004_onboarding_sem1.sql','005_json_login.sql','006_admin_roles.sql','007_discussion_feed.sql','008_social_profiles.sql'])await db.exec(await fs.readFile(new URL('../../neon/'+file,import.meta.url),'utf8'));
+    await t.test('custom domain requires activation and isolates request origins',async()=>{
+      const domain='https://backrow.site', enabled={...env,BACKROW_ORIGIN:domain};
+      const state=host=>new Request(host+'/api/state');
+      assert.equal((await handler(state(domain),env)).status,403);
+      assert.equal((await handler(state(domain),enabled)).status,401);
+      assert.equal((await handler(state(origin),enabled)).status,401);
+      assert.equal((await handler(state(domain+'.example.org'),enabled)).status,403);
+      assert.equal((await handler(new Request(domain+'/api/progress',{method:'PUT',headers:{Origin:origin}}),enabled)).status,403);
+    });
     await t.test('reject unauthenticated, spoofed and cross-origin requests',async()=>{
       assert.equal((await req(null,'/api/state','GET',undefined,{'oai-authenticated-user-id':one}))[0],401);
       assert.equal((await req(one,'/api/progress','PUT',{topicId:topic,completed:true},{Origin:'https://evil.example'}))[0],403);

@@ -17,7 +17,7 @@ export const keyCookie=request=>{
 };
 function keyFile(v){
   object(v,['type','version','accountId','secret']);
-  requireThat(v.type==='covered-login-key'&&v.version===1&&typeof v.accountId==='string'&&idPattern.test(v.accountId)&&typeof v.secret==='string'&&tokenPattern.test(v.secret),400,'Invalid Covered login key file');
+  requireThat(v.type==='covered-login-key'&&v.version===1&&typeof v.accountId==='string'&&idPattern.test(v.accountId)&&typeof v.secret==='string'&&tokenPattern.test(v.secret),400,'Invalid Backrow login key file');
   return v;
 }
 async function ratePublic(db,request,env,action,max){
