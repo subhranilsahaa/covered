@@ -4,9 +4,11 @@ import fs from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import {createHandler} from './index.js';
 import {httpsURL} from './security.js';
+import {semesterOneSubjects} from '../../src/semester-one.js';
+import {subjects} from '../../src/data.js';
 
 const origin='https://covered.example.org';
-const env={APP_ORIGIN:origin};
+const env={APP_ORIGIN:origin,NEON_AUTH_COOKIE_SECRET:'test-cookie-secret-32-characters-only'};
 const db=new PGlite();
 const query=async (sql,args=[]) => (await db.query(sql,args)).rows;
 const batch=async commands=>db.transaction(async tx=>{for(const [sql,args] of commands)await tx.query(sql,args);});
@@ -23,11 +25,12 @@ const topic=crypto.randomUUID(),hidden=crypto.randomUUID(),sid=crypto.randomUUID
 let a,b;
 test('relational application, authorization and community boundaries',async t=>{
   try{
-    for(const file of ['001_core.sql','002_application.sql','003_catalog.sql'])await db.exec(await fs.readFile(new URL('../../neon/'+file,import.meta.url),'utf8'));
+    for(const file of ['001_core.sql','002_application.sql','003_catalog.sql','004_onboarding_sem1.sql','005_json_login.sql'])await db.exec(await fs.readFile(new URL('../../neon/'+file,import.meta.url),'utf8'));
     await t.test('reject unauthenticated, spoofed and cross-origin requests',async()=>{
       assert.equal((await req(null,'/api/state','GET',undefined,{'oai-authenticated-user-id':one}))[0],401);
       assert.equal((await req(one,'/api/progress','PUT',{topicId:topic,completed:true},{Origin:'https://evil.example'}))[0],403);
       assert.equal((await req(one,'/api/state','PUT',{state:{earned:{anything:1000}}}))[0],404);
+      assert.equal((await req(one,'/api/progress','PUT',{topicId:topic,completed:true}))[0],409);
       a=(await req(one,'/api/state'))[1];b=(await req(two,'/api/state'))[1];await req(admin,'/api/state');
       assert.equal(a.admin,false);assert.notEqual(a.state.profile.username,b.state.profile.username);
       await query('INSERT INTO covered.admins(user_id) VALUES($1)',[admin]);
@@ -35,13 +38,22 @@ test('relational application, authorization and community boundaries',async t=>{
       await db.exec('CREATE ROLE covered_app NOLOGIN');
       await db.exec(await fs.readFile(new URL('../../neon/grants.sql',import.meta.url),'utf8'));
       await db.exec('SET ROLE covered_app');
+      for(const id of [one,two,admin]){
+        const value={name:id,username:id,college:'Test college',stream:'IT'};
+        assert.equal((await req(id,'/api/onboarding','PUT',{...value,stream:'fake'}))[0],400);
+        assert.equal((await req(id,'/api/onboarding','PUT',value))[0],200);
+        assert.equal((await req(id,'/api/onboarding','PUT',value))[0],409);
+      }
+      assert.equal((await req(one,'/api/state'))[1].state.profile.onboarded,true);
+      assert.equal((await req(one,'/api/state'))[1].admin,false);
+      assert.equal((await req(admin,'/api/state'))[1].admin,true);
     });
     await t.test('admin publishes normalized syllabus/resources, students cannot publish',async()=>{
-      const catalog={revision:0,subjects:[{id:sid,name:'Mathematics',code:'Math',color:'#e7afee',semester:1,stream:'IT',regulation:'2026',status:'published',modules:[{id:mid,name:'Calculus',status:'published',topics:[{id:topic,name:'Limits',status:'published'},{id:hidden,name:'Hidden topic',status:'draft'}]}]}],resources:[{id:resource,kind:'materials',title:'Notes',category:'Notes',body:'Study material',url:'https://example.org/notes',topic,status:'published',duration:''}],colleges:[],streams:['IT'],settings:{name:'Covered',accent:'#ff765d',xp:10,features:{},university:'MAKAUT'},achievements:[]};
+      const catalog={revision:a.catalogRevision,subjects:[{id:sid,name:'Mathematics',code:'Math',color:'#e7afee',semester:1,stream:'IT',regulation:'2026',status:'published',modules:[{id:mid,name:'Calculus',status:'published',topics:[{id:topic,name:'Limits',status:'published'},{id:hidden,name:'Hidden topic',status:'draft'}]}]}],resources:[{id:resource,kind:'materials',title:'Notes',category:'Notes',body:'Study material',url:'https://example.org/notes',topic,status:'published',duration:''}],colleges:[],streams:['IT'],settings:{name:'Covered',accent:'#ff765d',xp:10,features:{},university:'MAKAUT'},achievements:[]};
       assert.equal((await req(one,'/api/admin/catalog','PUT',catalog))[0],403);
-      assert.deepEqual(await req(admin,'/api/admin/catalog','PUT',catalog),[200,{revision:1}]);
+      assert.deepEqual(await req(admin,'/api/admin/catalog','PUT',catalog),[200,{revision:a.catalogRevision+1}]);
       assert.equal((await req(admin,'/api/admin/catalog','PUT',catalog))[0],409);
-      const [status,state]=await req(one,'/api/state');assert.equal(status,200);assert.equal(state.state.subjects[0].modules[0].topics.length,1);assert.equal(state.state.resources[0].id,resource);
+      const [status,state]=await req(one,'/api/state');assert.equal(status,200);assert.equal(state.state.subjects.find(s=>s.id===sid).modules[0].topics.length,1);assert.equal(state.state.resources[0].id,resource);
     });
     await t.test('progress is scoped, hidden topics cannot earn XP and recompletion earns XP once',async()=>{
       assert.equal((await req(one,'/api/progress','PUT',{topicId:hidden,completed:true}))[0],404);
@@ -57,7 +69,7 @@ test('relational application, authorization and community boundaries',async t=>{
       assert.deepEqual(await req(one,'/api/private','PUT',data),[200,{revision:1}]);
       assert.equal((await req(one,'/api/private','PUT',data))[0],409);
       assert.equal((await req(two,'/api/state'))[1].state.tasks.length,0);
-      const profile={name:'Alice',username:'alice',college:'',stream:'IT',semester:1,bio:'',avatar:'https://evil.example/image.png',public:true};
+      const profile={name:'Alice',username:'alice',college:'Test college',stream:'IT',semester:1,bio:'',avatar:'https://evil.example/image.png',public:true};
       assert.equal((await req(one,'/api/profile','PUT',profile))[0],400);
       profile.avatar='lime';assert.equal((await req(one,'/api/profile','PUT',profile))[0],200);
       assert.equal((await req(one,'/api/resource-mark','PUT',{resourceId:resource,kind:'bookmark',value:true}))[0],200);
@@ -92,6 +104,52 @@ test('relational application, authorization and community boundaries',async t=>{
       assert.equal((await req(two,'/api/community/blocks'))[1].blocks.length,1);
       assert.equal((await req(two,'/api/community/block','POST',{username:'alice',active:false}))[0],200);
       assert.equal((await req(two,'/api/community/feed'))[1].posts.length,2);
+    });
+    await t.test('programme selection automatically loads correct shared curriculum and limits progress',async()=>{
+      const cse='cse-student',it='it-student';
+      for(const [id,stream] of [[cse,'CSE'],[it,'IT']]){
+        const [before,body]=await req(id,'/api/state');assert.equal(before,200);assert.equal(body.state.profile.onboarded,false);
+        assert.equal((await req(id,'/api/onboarding','PUT',{name:id,username:id,college:'MAKAUT College',stream}))[0],200);
+      }
+      const cs=(await req(cse,'/api/state'))[1].state,other=(await req(it,'/api/state'))[1].state;
+      assert.equal(subjects(cs).length,10);assert.equal(subjects(other).length,10);
+      assert.ok(subjects(cs).some(s=>s.code==='26-BS-PH101'));assert.ok(!subjects(cs).some(s=>s.code==='26-BS-CH101'));
+      assert.ok(subjects(other).some(s=>s.code==='26-BS-CH101'));assert.ok(!subjects(other).some(s=>s.code==='26-BS-PH101'));
+      assert.equal(subjects(cs).reduce((n,s)=>n+s.credits,0),20);
+      const wrong=semesterOneSubjects.find(s=>s.code==='26-BS-CH101').modules[0].topics[0].id;
+      const right=semesterOneSubjects.find(s=>s.code==='26-BS-PH101').modules[0].topics[0].id;
+      assert.equal((await req(cse,'/api/progress','PUT',{topicId:wrong,completed:true}))[0],404);
+      assert.equal((await req(cse,'/api/progress','PUT',{topicId:right,completed:true}))[0],200);
+      assert.equal((await req(it,'/api/state'))[1].state.progress[right],undefined);
+      const p=cs.profile;
+      assert.equal((await req(cse,'/api/profile','PUT',{name:p.name,username:p.username,college:p.college,stream:'IT',semester:1,bio:p.bio,avatar:p.avatar,public:false}))[0],200);
+      const switched=(await req(cse,'/api/state'))[1].state;
+      assert.equal(switched.settings.stream,'IT');assert.ok(subjects(switched).some(s=>s.code==='26-BS-CH101'));assert.ok(switched.progress[right]);
+    });
+    await t.test('JSON-key creation, isolation, hashed credentials, sign-out and re-login',async()=>{
+      const call=async(path,method='GET',body,cookie='',originHeader=origin)=>{
+        const r=await handler(new Request(origin+path,{method,headers:{...(cookie?{Cookie:cookie}:{}),...(method==='GET'?{}:{Origin:originHeader,'Content-Type':'application/json'}),'CF-Connecting-IP':'192.0.2.5'},...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
+        return {status:r.status,data:await r.json(),cookie:r.headers.get('Set-Cookie'),headers:r.headers};
+      };
+      assert.equal((await call('/api/auth/key/create','POST',{},'','https://untrusted.example')).status,403);
+      const created=await call('/api/auth/key/create','POST',{});
+      assert.equal(created.status,201);const key=created.data.key,cookie=created.cookie.split(';')[0];
+      assert.match(created.cookie,/HttpOnly/);assert.match(created.cookie,/Secure/);assert.match(created.cookie,/SameSite=Lax/);
+      assert.equal(key.secret.length,64);assert.ok(!created.cookie.includes(key.secret));
+      const row=(await query('SELECT key_hash FROM covered.key_accounts WHERE user_id=$1',[key.accountId]))[0];
+      assert.notEqual(row.key_hash,key.secret);assert.equal(row.key_hash.length,64);assert.equal(created.headers.get('cache-control'),'no-store');
+      const pre=await call('/api/state','GET',undefined,cookie);assert.equal(pre.data.state.profile.onboarded,false);assert.equal(pre.data.admin,false);
+      const setup=await call('/api/onboarding','PUT',{name:'Key student',username:'key_student',college:'Test College',stream:'CSE'},cookie);assert.equal(setup.status,200);
+      const topic=semesterOneSubjects[0].modules[0].topics[0].id;
+      assert.equal((await call('/api/progress','PUT',{topicId:topic,completed:true},cookie)).status,200);
+      assert.equal((await call('/api/admin/catalog','PUT',{},cookie)).status,403);
+      assert.equal((await call('/api/community/feed','GET',undefined,cookie)).status,403);
+      const signout=await call('/api/auth/sign-out','POST',{},cookie);assert.equal(signout.status,200);assert.match(signout.cookie,/Max-Age=0/);
+      assert.equal((await call('/api/state','GET',undefined,cookie)).status,401);
+      assert.equal((await call('/api/auth/key/login','POST',{...key,secret:'0'.repeat(64)})).status,401);
+      const login=await call('/api/auth/key/login','POST',key);assert.equal(login.status,200);assert.notEqual(login.cookie,cookie);
+      const after=await call('/api/state','GET',undefined,login.cookie.split(';')[0]);assert.equal(after.data.state.profile.username,'key_student');assert.ok(after.data.state.progress[topic]);assert.equal(after.data.admin,false);assert.equal(after.data.community,false);
+      assert.equal((await req(one,'/api/state'))[1].state.progress[topic],undefined);
     });
     await t.test('safe URL validation and server write rate limit',async()=>{
       assert.throws(()=>httpsURL('https://user:secret@example.org'));assert.throws(()=>httpsURL('data:text/html,hello'));assert.equal(httpsURL('https://example.org/'), 'https://example.org/');

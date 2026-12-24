@@ -14,3 +14,7 @@ GRANT UPDATE(value) ON covered.settings TO covered_app;
 GRANT EXECUTE ON FUNCTION covered.claim_catalog_revision(integer) TO covered_app;
 GRANT EXECUTE ON FUNCTION covered.validate_progress() TO covered_app;
 GRANT INSERT ON covered.settings TO covered_app;
+-- JSON key hashes and short-lived sessions, no access to Neon Auth's schema.
+GRANT INSERT ON covered.key_accounts TO covered_app;
+GRANT INSERT,DELETE ON covered.key_sessions TO covered_app;
+GRANT INSERT,UPDATE,DELETE ON covered.key_auth_limits TO covered_app;

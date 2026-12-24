@@ -1,5 +1,7 @@
 # Covered
 
+**Live staging website:** [covered-auy.pages.dev](https://covered-auy.pages.dev/)
+
 A social-first academic workspace for MAKAUT engineering students. Track syllabus coverage, curate study material, prepare for exams and build an academic record across semesters.
 
 ## Development
@@ -19,6 +21,14 @@ npm run build:pages
 ```
 
 Creates the production-mode frontend in `web-dist/`. Unlike the local preview, this build requires a real authenticated account and never falls back to a shared or browser-local workspace. See [DEPLOYMENT.md](DEPLOYMENT.md) to connect the backend. The existing `npm run build` still builds the private managed-hosting adapter, not the production API.
+
+## Accounts and curriculum
+
+- Google sign-in or a private, downloadable JSON login key. JSON keys are credentials, not backups; progress lives in Neon. Only key and session hashes are stored. Losing the only file after the session expires means there is no recovery. Never share the file.
+- First sign-in opens account setup (name, username, college, engineering programme). The programme automatically selects the MAKAUT 2026–27 Semester I curriculum using Part III's group rotation table in the supplied syllabi.
+- All 30 listed programmes, 14 distinct courses, 39 modules/exercise groups, 247 study checkpoints. Each programme sees ten applicable courses (20 credits, including one mandatory non-credit course). No unprovided semester content is fabricated.
+- Group A takes Physics, Physics Laboratory, Engineering Graphics and Indian Constitution; Group B takes Chemistry, Chemistry Laboratory, Workshop Practice and Indian Knowledge System. IT is Group B. The explicit semester table controls over the inconsistent foreword.
+- Google accounts are regular students by default; JSON-key accounts do not have administrative/community privileges. Admin is assigned independently by the owner.
 
 ## Academic tools
 

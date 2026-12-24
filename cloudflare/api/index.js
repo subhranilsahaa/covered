@@ -1,8 +1,9 @@
 import {neon} from '@neondatabase/serverless';
 import {authService} from './auth.js';
 import {ApiError,requireThat,json,readJSON,checkOrigin} from './security.js';
-import {ensureProfile,isAdmin,workspace,setProgress,updateProfile,updatePrivate,resourceMark,rateLimit} from './database.js';
+import {ensureProfile,isAdmin,workspace,setProgress,completeOnboarding,updateProfile,updatePrivate,resourceMark,rateLimit} from './database.js';
 import {updateCatalog} from './admin.js';
+import {keyAuthRoute,keyCookie,keySession,revokeKeySession,clearKeyCookie} from './key-auth.js';
 import {communityRoute} from './community.js';
 
 function database(env){
@@ -21,21 +22,40 @@ export function createHandler({connect=database,auth=authService}={}){
       checkOrigin(request,origin);
       const method=request.method,path=url.pathname;
       const identity=auth(env,origin);
-      if(path.startsWith('/api/auth/'))return await identity.route(request,path.slice('/api/auth/'.length));
+      if(path.startsWith('/api/auth/key/'))return await keyAuthRoute(connect(env),request,env,path.slice('/api/auth/'.length));
+      if(path==='/api/auth/sign-out'&&method==='POST'&&keyCookie(request)){
+        await revokeKeySession(connect(env),request);
+        const headers=new Headers({'Set-Cookie':clearKeyCookie()});
+        // A prior Google session, if any, must not unexpectedly become the active account.
+        try{const response=await identity.route(request,'sign-out');for(const cookie of response.headers.getSetCookie())headers.append('Set-Cookie',cookie);}catch{}
+        return json({ok:true},200,headers);
+      }
+      if(path.startsWith('/api/auth/')){
+        const response=await identity.route(request,path.slice('/api/auth/'.length));
+        // Successful Google OAuth is an explicit account switch.
+        if(path==='/api/auth/finish'&&keyCookie(request)&&response.headers.get('Location')===origin+'/'){
+          await revokeKeySession(connect(env),request);
+          const headers=new Headers(response.headers);headers.append('Set-Cookie',clearKeyCookie());return new Response(response.body,{status:response.status,headers});
+        }
+        return response;
+      }
       if(path==='/api/health'&&method==='GET')return json({ok:true});
       requireThat(path.startsWith('/api/'),404,'Route not found');
-      const user=await identity.session(request);cookies=user.cookies||[];
-      const db=connect(env),profile=await ensureProfile(db,user),admin=await isAdmin(db,user.id);
+      const db=connect(env);
+      const user=keyCookie(request)?await keySession(db,request):await identity.session(request);cookies=user.cookies||[];
+      const profile=await ensureProfile(db,user),admin=!user.id.startsWith('key_')&&await isAdmin(db,user.id);
       if(!['GET','HEAD'].includes(method))await rateLimit(db,user.id,'write',120,60);
       let result;
+      if(path!=='/api/state'&&path!=='/api/onboarding'&&profile.onboarding_complete!==true)throw new ApiError(409,'Complete your account setup first');
       if(path==='/api/state'&&method==='GET')result=await workspace(db,user,profile,admin);
-      else if(path==='/api/private'&&method==='PUT')result=await updatePrivate(db,user.id,await readJSON(request,300000));
+      else if(path==='/api/onboarding'&&method==='PUT')result=await completeOnboarding(db,user.id,await readJSON(request));
+      else if(path==='/api/private'&&method==='PUT')result=await updatePrivate(db,user.id,await readJSON(request,300000),profile);
       else if(path==='/api/profile'&&method==='PUT')result=await updateProfile(db,user.id,await readJSON(request));
-      else if(path==='/api/progress'&&method==='PUT')result=await setProgress(db,user.id,await readJSON(request));
+      else if(path==='/api/progress'&&method==='PUT')result=await setProgress(db,user.id,await readJSON(request),profile);
       else if(path==='/api/resource-mark'&&method==='PUT')result=await resourceMark(db,user.id,await readJSON(request));
       else if(path==='/api/admin/catalog'&&method==='PUT'){
         requireThat(admin,403,'Administrator required');result=await updateCatalog(db,user.id,await readJSON(request,2000000));
-      } else if(path.startsWith('/api/community/'))result=await communityRoute(db,user.id,path.slice('/api/community/'.length),method,request,admin,readJSON);
+      } else if(path.startsWith('/api/community/')){requireThat(!user.id.startsWith('key_'),403,'Community requires Google sign-in');result=await communityRoute(db,user.id,path.slice('/api/community/'.length),method,request,admin,readJSON);}
       else throw new ApiError(404,'Route not found');
       const headers=new Headers();for(const c of cookies)headers.append('Set-Cookie',c);
       return json(result,200,headers);

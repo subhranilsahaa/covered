@@ -12,9 +12,11 @@ Apply these SQL files in order using the migration-owner connection (not the app
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/001_core.sql
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/002_application.sql
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/003_catalog.sql
+psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/004_onboarding_sem1.sql
+psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/005_json_login.sql
 ```
 
-If 001 was already applied, run only the unapplied migrations. The migrations are intentionally not silently repeatable. Keep migration state and backups. The production schema starts empty; the old illustrative syllabus is **not** seeded as official content.
+If 001 was already applied, run only the unapplied migrations. The migrations are intentionally not silently repeatable. Keep migration state and backups. Migration 004 installs the uploaded MAKAUT Semester I catalogue; the old illustrative syllabus is **not** seeded as official content. The migration is non-destructive and existing profiles go through setup once; existing progress survives.
 
 Create a separate minimally privileged PostgreSQL login named `covered_app` (no ownership, no admin/DDL privileges, no neon_superuser membership). Run `neon/grants.sql` as migration owner. Verify the application role cannot mutate `covered.admins` or directly write `covered.xp_events`. The API uses only this role's connection string, not the migration owner's credential. Never enable direct browser access to these tables or expose the connection string.
 
@@ -50,7 +52,7 @@ Confirm the binding exists for the intended deployment environment. If using a s
 
 ## 4. Bootstrap an administrator
 
-Sign in through Google on the actual staging site once. Covered creates a profile from the verified session. As migration owner, review the generated profile ID and username in Neon SQL Editor, then insert the intended account into `covered.admins`:
+Sign in through Google on the actual staging site once and complete account setup. Covered creates a profile from the verified session. Never assign an admin role to an anonymous JSON-key account. As migration owner, review the generated profile ID and username in Neon SQL Editor, then insert the intended account into `covered.admins`:
 
 ```sql
 SELECT user_id, username, display_name FROM covered.profiles;
@@ -109,3 +111,5 @@ Cloudflare project; it refuses to use an existing Git-integrated or differently
 configured Pages project. If the first run failed from missing secrets, add
 them and rerun the failed job. It does not deploy `main`. Review the printed
 staging URL and add that exact origin to Neon Auth before sign-in testing.
+
+JSON login: Keep the downloaded key file private (it is a high-entropy bearer credential). The Worker stores only SHA-256 hashes, separate seven-day session hashes, and rate-limits account creation/login by keyed network-source hashes. No password or recovery email exists. Community access remains Google-only. Test key creation, sign-out, re-import and account isolation before public launch.
