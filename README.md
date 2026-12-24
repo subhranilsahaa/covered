@@ -1,5 +1,7 @@
 # Covered
 
+**Live staging website:** [Covered](https://covered-auy.pages.dev/) ([deployed branch](https://github.com/subhranilsahaa/covered/tree/neon-cloudflare)).
+
 A social-first academic workspace for MAKAUT engineering students. Track syllabus coverage, curate study material, manage exam preparation and build an academic record across semesters.
 
 ## Current release
