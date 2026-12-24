@@ -48,3 +48,35 @@ test('production UI gates sign-in, uses scoped API and renders escaped community
     await next.happyDOM.close();
   }finally{await window.happyDOM.close();delete globalThis.localStorage;}
 });
+
+test('staff UI exposes Master-only promotion and settings, delegates resources and moderation',async()=>{
+  for(const role of ['master','admin']){
+    const window=new Window({url:'https://covered.example.org'});
+    window.confirm=()=>true;
+    window.document.write('<html><head><meta name="covered-mode" content="production"></head><body><div id="app"></div><div id="toast"></div><dialog id="dialog"></dialog></body></html>');
+    Object.assign(globalThis,{window,document:window.document,location:window.location,FormData:window.FormData,confirm:()=>true});
+    const state=initial();state.demo=false;state.profile.onboarded=true;state.profile.name='Staff Test';
+    const calls=[];
+    globalThis.fetch=async (url,options={})=>{
+      calls.push([url,options.method]);
+      if(url==='/api/state')return Response.json({state,revision:0,catalogRevision:1,admin:true,role,community:false});
+      if(url.startsWith('/api/admin/users?'))return Response.json({users:[{username:'regular',display_name:'Regular student',stream:'IT',college:'Test College',role:'student',self:false,onboarding_complete:true,key_account:false,banned:false},{username:'master',display_name:'Master',role:'master',self:false,onboarding_complete:true,key_account:false,banned:false}],next:null});
+      return Response.json({ok:true});
+    };
+    try{
+      await import('../src/app.js?role='+role);await wait(()=>document.querySelector('.shell'));
+      document.querySelector('[data-action="go:profile"]').click();
+      assert.equal(document.querySelector('.role-badge').textContent,role==='master'?'Master Admin':'Admin');
+      document.querySelector('[data-action="go:admin"]').click();
+      assert.ok(document.querySelector('[data-action="adm:resources"]'));
+      assert.equal(Boolean(document.querySelector('[data-action="adm:branding"]')),role==='master');
+      assert.equal(Boolean(document.querySelector('[data-action="adm:audit"]')),role==='master');
+      document.querySelector('[data-action="adm:users"]').click();
+      await wait(()=>document.querySelector('.staff-entry'));
+      assert.equal(Boolean(document.querySelector('[data-action="staff:role:regular:1"]')),role==='master');
+      assert.ok(document.querySelector('[data-action="staff:ban:regular:1"]'));
+      assert.equal(document.querySelector('[data-action="staff:ban:master:1"]'),null);
+      assert.ok(calls.some(([url])=>url.startsWith('/api/admin/users?')));
+    }finally{await window.happyDOM.close();}
+  }
+});

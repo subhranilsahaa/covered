@@ -14,6 +14,7 @@ psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/002_application.sql
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/003_catalog.sql
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/004_onboarding_sem1.sql
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/005_json_login.sql
+psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/006_admin_roles.sql
 ```
 
 If 001 was already applied, run only the unapplied migrations. The migrations are intentionally not silently repeatable. Keep migration state and backups. Migration 004 installs the uploaded MAKAUT Semester I catalogue; the old illustrative syllabus is **not** seeded as official content. The migration is non-destructive and existing profiles go through setup once; existing progress survives.
@@ -50,17 +51,22 @@ In Cloudflare Workers & Pages, create/connect the Pages project to this repo, se
 
 Confirm the binding exists for the intended deployment environment. If using a separate preview project or custom domain, give it a separate Worker/database branch and exact origin; this API intentionally rejects all other origins. Do not point arbitrary previews at production. The static frontend and API are same-origin and no browser database credential is necessary.
 
-## 4. Bootstrap an administrator
+## 4. Bootstrap the single Master Admin
 
-Sign in through Google on the actual staging site once and complete account setup. Covered creates a profile from the verified session. Never assign an admin role to an anonymous JSON-key account. As migration owner, review the generated profile ID and username in Neon SQL Editor, then insert the intended account into `covered.admins`:
+Sign in through Google on the actual staging site once and complete account setup. Covered creates a profile from the verified session. As migration owner, verify the specific owner profile against the Google-linked, email-verified Neon Auth record. Never grant staff access to a JSON-key account or automatically promote the first signup.
 
 ```sql
-SELECT user_id, username, display_name FROM covered.profiles;
--- Substitute the verified ID of your own account:
-INSERT INTO covered.admins(user_id) VALUES ('<verified-user-id>');
+-- Replace the username with the confirmed owner's Covered username.
+INSERT INTO covered.admins(user_id,role)
+SELECT p.user_id,'master'
+FROM covered.profiles p
+JOIN neon_auth."user" u ON u.id::text=p.user_id
+WHERE p.username='<confirmed-owner-username>' AND u."emailVerified"
+AND EXISTS(SELECT 1 FROM neon_auth.account a WHERE a."userId"=u.id AND a."providerId"='google')
+AND NOT EXISTS(SELECT 1 FROM covered.admins WHERE role='master');
 ```
 
-Do not make the first user an admin automatically. Refresh the UI; Admin studio will appear. Import or create your verified syllabus and publish authorised resources. Admin studio reads local JSON syllabus files and transmits validated records only; there is no media-upload endpoint.
+Confirm there is exactly one Master Admin; the unique partial index also enforces it. After refreshing, Master Admin studio appears (account setup is still required). The Master may delegate Admin roles through Accounts. Delegated Admins can publish academic resources and moderate student accounts/content, never promote others or change curriculum/global settings. A protected audit log records decisions. Do not grant the application role direct mutation of admins/bans/audit tables.
 
 ## 5. Confirm before public launch
 

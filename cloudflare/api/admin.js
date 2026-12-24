@@ -23,13 +23,26 @@ export async function updateCatalog(db,id,data){
       for(const [k,t] of list(m.topics,500).entries()){count++;requireThat(count<=5000,400,'Catalog too large');statement('INSERT INTO covered.topics(id,module_id,name,position,status) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,position=EXCLUDED.position,status=EXCLUDED.status',unique(t.id),mid,str(t.name,250),k,statusesFor(t.status));}
     }
   }
-  for(const r of list(data.resources,2000)){
-    const rid=unique(r.id);statement(`INSERT INTO covered.resources(id,author_id,kind,title,category,body,external_url,duration_minutes,verified_exam_reference,status)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(id) DO UPDATE SET kind=EXCLUDED.kind,title=EXCLUDED.title,category=EXCLUDED.category,body=EXCLUDED.body,external_url=EXCLUDED.external_url,duration_minutes=EXCLUDED.duration_minutes,verified_exam_reference=EXCLUDED.verified_exam_reference,status=EXCLUDED.status,updated_at=now()`,rid,id,choice(r.kind,kinds),str(r.title,250),str(r.category,100,{required:false}),str(r.body,200000,{required:false,trim:false}),httpsURL(r.url),r.duration===''||r.duration==null?null:int(Number(r.duration),0,100000),str(r.year,100,{required:false}),statusesFor(r.status));
-    statement('DELETE FROM covered.resource_topics WHERE resource_id=$1',rid);
-    if(r.topic)statement('INSERT INTO covered.resource_topics(resource_id,topic_id) VALUES($1,$2)',rid,uuid(r.topic));
-  }
+  for(const r of list(data.resources,2000))addResource(cmds,id,r,unique);
   requireThat(cmds.length<=7500,400,'Catalog too large for one update');
+  try{await db.batch(cmds);}catch(e){if(e.code==='40001')throw new ApiError(409,'Another admin updated the catalog. Reload before editing.');throw e;}
+  return {revision:revision+1};
+}
+
+function addResource(cmds,id,r,validateId=uuid){
+  object(r,['id','kind','title','category','body','url','year','status','duration','topic','created']);
+  const statement=(text,...p)=>cmds.push([text,p]);
+  const rid=validateId(r.id);
+  statement(`INSERT INTO covered.resources(id,author_id,kind,title,category,body,external_url,duration_minutes,verified_exam_reference,status)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(id) DO UPDATE SET kind=EXCLUDED.kind,title=EXCLUDED.title,category=EXCLUDED.category,body=EXCLUDED.body,external_url=EXCLUDED.external_url,duration_minutes=EXCLUDED.duration_minutes,verified_exam_reference=EXCLUDED.verified_exam_reference,status=EXCLUDED.status,updated_at=now()`,rid,id,choice(r.kind,kinds),str(r.title,250),str(r.category,100,{required:false}),str(r.body,200000,{required:false,trim:false}),httpsURL(r.url),r.duration===''||r.duration==null?null:int(Number(r.duration),0,100000),str(r.year,100,{required:false}),choice(r.status,statuses));
+  statement('DELETE FROM covered.resource_topics WHERE resource_id=$1',rid);
+  if(r.topic)statement('INSERT INTO covered.resource_topics(resource_id,topic_id) VALUES($1,$2)',rid,uuid(r.topic));
+}
+export async function updateResource(db,id,data){
+  object(data,['revision','resource']);const revision=int(data.revision,0,2147483646),r=data.resource;
+  const cmds=[['SELECT covered.claim_catalog_revision($1)',[revision]]];
+  addResource(cmds,id,r);
+  if(r.topic&&r.status==='published')requireThat((await db.query('SELECT id FROM covered.published_topics WHERE id=$1',[uuid(r.topic)])).length,400,'Link to a published topic or leave the resource general');
   try{await db.batch(cmds);}catch(e){if(e.code==='40001')throw new ApiError(409,'Another admin updated the catalog. Reload before editing.');throw e;}
   return {revision:revision+1};
 }

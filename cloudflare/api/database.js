@@ -10,7 +10,7 @@ export async function ensureProfile(db,user){
   const rows=await db.query('INSERT INTO covered.profiles(user_id,username,display_name,google_avatar_url) VALUES($1,$2,$3,$4) ON CONFLICT(user_id) DO UPDATE SET user_id=EXCLUDED.user_id RETURNING *',[user.id,username,String(user.name).trim().slice(0,80)||'Student',googleAvatar(user.image)]);
   return rows[0];
 }
-export async function isAdmin(db,id){return (await db.query('SELECT 1 FROM covered.admins WHERE user_id=$1',[id])).length>0;}
+export async function accountAccess(db,id){const rows=await db.query('SELECT covered.staff_role($1) AS role,(SELECT reason FROM covered.bans WHERE user_id=$1) AS ban_reason',[id]);const a=rows[0];return {role:a?.role||'student',banReason:a?.ban_reason||null};}
 export async function communityEnabled(db){return (await db.query("SELECT value FROM covered.settings WHERE key='community_enabled'"))[0]?.value===true;}
 export async function rateLimit(db,id,action,max,seconds){
   const rows=await db.query(`INSERT INTO covered.rate_limits(user_id,action,bucket,count)
@@ -20,7 +20,8 @@ export async function rateLimit(db,id,action,max,seconds){
     WHERE covered.rate_limits.bucket<>EXCLUDED.bucket OR covered.rate_limits.count<$4 RETURNING count`,[id,action,seconds,max]);
   requireThat(rows.length,429,'Too many requests. Please try again later.');
 }
-export async function workspace(db,user,profile,admin){
+export async function workspace(db,user,profile,role){
+  const admin=role==='master'||role==='admin';
   const id=user.id;
   const [settings,schools,curriculum,subs,mods,ts,resources,links,progress,earned,rp,priv]=await Promise.all([
     db.query('SELECT key,value FROM covered.settings'),db.query("SELECT * FROM covered.colleges WHERE status='published' OR $1::boolean ORDER BY short_name",[admin]),
@@ -46,7 +47,7 @@ export async function workspace(db,user,profile,admin){
   const visibleSubjectIds=new Set(visibleSubs.map(s=>s.id)),visibleModuleIds=new Set(mods.filter(m=>visibleSubjectIds.has(m.subject_id)).map(m=>m.id));
   const visibleTopicIds=new Set(ts.filter(t=>visibleModuleIds.has(t.module_id)).map(t=>t.id));
   const visibleResources=admin?resources:resources.filter(r=>!links.some(l=>l.resource_id===r.id)||links.some(l=>l.resource_id===r.id&&visibleTopicIds.has(l.topic_id)));
-  return {revision:p.revision||0,catalogRevision:cfg.catalog_revision||0,admin,community:cfg.community_enabled===true&&!id.startsWith('key_'),state:{
+  return {revision:p.revision||0,catalogRevision:cfg.catalog_revision||0,admin,role,community:cfg.community_enabled===true&&!id.startsWith('key_'),state:{
     ...defaults,demo:false,settings:{...defaults.settings,...prefs,name:cfg.site_name||'Covered',accent:cfg.accent||defaults.settings.accent,xp:cfg.xp_topic??10,
       university:c?.university||'MAKAUT',stream,regulation:c?.regulation||(semester===1?REGULATION:prefs.regulation||REGULATION),semester,
       features:{...defaults.settings.features,...(cfg.features||{})}},

@@ -25,7 +25,7 @@ const topic=crypto.randomUUID(),hidden=crypto.randomUUID(),sid=crypto.randomUUID
 let a,b;
 test('relational application, authorization and community boundaries',async t=>{
   try{
-    for(const file of ['001_core.sql','002_application.sql','003_catalog.sql','004_onboarding_sem1.sql','005_json_login.sql'])await db.exec(await fs.readFile(new URL('../../neon/'+file,import.meta.url),'utf8'));
+    for(const file of ['001_core.sql','002_application.sql','003_catalog.sql','004_onboarding_sem1.sql','005_json_login.sql','006_admin_roles.sql'])await db.exec(await fs.readFile(new URL('../../neon/'+file,import.meta.url),'utf8'));
     await t.test('reject unauthenticated, spoofed and cross-origin requests',async()=>{
       assert.equal((await req(null,'/api/state','GET',undefined,{'oai-authenticated-user-id':one}))[0],401);
       assert.equal((await req(one,'/api/progress','PUT',{topicId:topic,completed:true},{Origin:'https://evil.example'}))[0],403);
@@ -33,7 +33,7 @@ test('relational application, authorization and community boundaries',async t=>{
       assert.equal((await req(one,'/api/progress','PUT',{topicId:topic,completed:true}))[0],409);
       a=(await req(one,'/api/state'))[1];b=(await req(two,'/api/state'))[1];await req(admin,'/api/state');
       assert.equal(a.admin,false);assert.notEqual(a.state.profile.username,b.state.profile.username);
-      await query('INSERT INTO covered.admins(user_id) VALUES($1)',[admin]);
+      await query("INSERT INTO covered.admins(user_id,role) VALUES($1,'master')",[admin]);
       // Run the request paths with the same grants as an application login.
       await db.exec('CREATE ROLE covered_app NOLOGIN');
       await db.exec(await fs.readFile(new URL('../../neon/grants.sql',import.meta.url),'utf8'));
@@ -46,7 +46,7 @@ test('relational application, authorization and community boundaries',async t=>{
       }
       assert.equal((await req(one,'/api/state'))[1].state.profile.onboarded,true);
       assert.equal((await req(one,'/api/state'))[1].admin,false);
-      assert.equal((await req(admin,'/api/state'))[1].admin,true);
+      assert.equal((await req(admin,'/api/state'))[1].admin,true);assert.equal((await req(admin,'/api/state'))[1].role,'master');
     });
     await t.test('admin publishes normalized syllabus/resources, students cannot publish',async()=>{
       const catalog={revision:a.catalogRevision,subjects:[{id:sid,name:'Mathematics',code:'Math',color:'#e7afee',semester:1,stream:'IT',regulation:'2026',status:'published',modules:[{id:mid,name:'Calculus',status:'published',topics:[{id:topic,name:'Limits',status:'published'},{id:hidden,name:'Hidden topic',status:'draft'}]}]}],resources:[{id:resource,kind:'materials',title:'Notes',category:'Notes',body:'Study material',url:'https://example.org/notes',topic,status:'published',duration:''}],colleges:[],streams:['IT'],settings:{name:'Covered',accent:'#ff765d',xp:10,features:{},university:'MAKAUT'},achievements:[]};
@@ -150,6 +150,46 @@ test('relational application, authorization and community boundaries',async t=>{
       const login=await call('/api/auth/key/login','POST',key);assert.equal(login.status,200);assert.notEqual(login.cookie,cookie);
       const after=await call('/api/state','GET',undefined,login.cookie.split(';')[0]);assert.equal(after.data.state.profile.username,'key_student');assert.ok(after.data.state.progress[topic]);assert.equal(after.data.admin,false);assert.equal(after.data.community,false);
       assert.equal((await req(one,'/api/state'))[1].state.progress[topic],undefined);
+    });
+    await t.test('Master-only role assignment, delegated resource publishing and moderation',async()=>{
+      const promote=username=>({username,promote:true});
+      assert.equal((await req(one,'/api/admin/users'))[0],403);
+      assert.equal((await req(one,'/api/admin/users/role','PUT',promote(two)))[0],403);
+      assert.equal((await req(admin,'/api/admin/users/role','PUT',promote(two)))[0],200);
+      assert.equal((await req(two,'/api/state'))[1].role,'admin');
+      assert.equal((await req(admin,'/api/admin/users/role','PUT',promote('key_student')))[0],403);
+      assert.equal((await req(two,'/api/admin/users/role','PUT',promote(one)))[0],403);
+      assert.equal((await req(admin,'/api/admin/users/role','PUT',{username:admin,promote:false}))[0],403);
+      assert.equal((await req(two,'/api/community/enable','PUT',{enabled:false}))[0],403);
+      assert.equal((await req(two,'/api/admin/catalog','PUT',{}))[0],403);
+      const revision=(await req(two,'/api/state'))[1].catalogRevision;
+      const rid=crypto.randomUUID();
+      const r={id:rid,kind:'materials',title:'Delegated study guide',category:'Notes',body:'Verified resource',url:'',topic:semesterOneSubjects[0].modules[0].topics[0].id,status:'published',duration:''};
+      assert.equal((await req(two,'/api/admin/resource','PUT',{revision,resource:r}))[0],200);
+      assert.ok((await req(one,'/api/state'))[1].state.resources.some(x=>x.id===rid));
+      assert.equal((await req(one,'/api/admin/resource','PUT',{revision:revision+1,resource:r}))[0],403);
+      const users=(await req(two,'/api/admin/users?q=alice'))[1].users;assert.equal(users[0].username,one);assert.ok(!Object.hasOwn(users[0],'email'));
+      assert.equal((await req(two,'/api/admin/users/ban','PUT',{username:admin,banned:true,reason:'Not allowed'}))[0],403);
+      assert.equal((await req(two,'/api/admin/users/ban','PUT',{username:two,banned:true,reason:'Cannot ban self'}))[0],403);
+      assert.equal((await req(two,'/api/admin/users/ban','PUT',{username:one,banned:true,reason:'Test moderation'}))[0],200);
+      assert.equal((await req(one,'/api/state'))[0],403);
+      assert.equal((await req(one,'/api/progress','PUT',{topicId:topic,completed:true}))[0],403);
+      assert.equal((await req(two,'/api/community/feed'))[1].posts.length,0);
+      assert.equal((await req(two,'/api/admin/users/ban','PUT',{username:one,banned:false,reason:'Restored'}))[0],200);
+      assert.equal((await req(one,'/api/state'))[0],200);assert.ok((await req(one,'/api/state'))[1].state.progress[topic]);
+      const list=(await req(two,'/api/admin/content?kind=post&status=published&q=alice'))[1].content;
+      const post=list.find(x=>x.body==='Study material');assert.ok(post);
+      assert.equal((await req(two,'/api/admin/content','PUT',{id:post.id,kind:'post',hide:true,reason:'Test moderation'}))[0],200);
+      assert.ok(!(await req(one,'/api/community/feed'))[1].posts.some(x=>x.id===post.id));
+      assert.equal((await req(two,'/api/admin/content','PUT',{id:post.id,kind:'post',hide:false,reason:'Reviewed'}))[0],200);
+      assert.ok((await req(one,'/api/community/feed'))[1].posts.some(x=>x.id===post.id));
+      assert.equal((await req(two,'/api/admin/audit'))[0],403);
+      const audit=(await req(admin,'/api/admin/audit'))[1].actions;assert.ok(audit.some(x=>x.action==='promote'));assert.ok(audit.some(x=>x.action==='ban'));assert.ok(audit.some(x=>x.action==='hide_post'));
+      await assert.rejects(query("UPDATE covered.admins SET role='master' WHERE user_id=$1",[two]),/permission denied/);
+      await assert.rejects(query("INSERT INTO covered.bans(user_id,banned_by,reason) VALUES($1,$2,'test')",[admin,two]),/permission denied/);
+      assert.equal((await req(admin,'/api/admin/users/role','PUT',{username:two,promote:false}))[0],200);
+      assert.equal((await req(two,'/api/state'))[1].role,'student');
+      assert.equal((await req(two,'/api/admin/users'))[0],403);
     });
     await t.test('safe URL validation and server write rate limit',async()=>{
       assert.throws(()=>httpsURL('https://user:secret@example.org'));assert.throws(()=>httpsURL('data:text/html,hello'));assert.equal(httpsURL('https://example.org/'), 'https://example.org/');

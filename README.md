@@ -28,7 +28,7 @@ Creates the production-mode frontend in `web-dist/`. Unlike the local preview, t
 - First sign-in opens account setup (name, username, college, engineering programme). The programme automatically selects the MAKAUT 2026–27 Semester I curriculum using Part III's group rotation table in the supplied syllabi.
 - All 30 listed programmes, 14 distinct courses, 39 modules/exercise groups, 247 study checkpoints. Each programme sees ten applicable courses (20 credits, including one mandatory non-credit course). No unprovided semester content is fabricated.
 - Group A takes Physics, Physics Laboratory, Engineering Graphics and Indian Constitution; Group B takes Chemistry, Chemistry Laboratory, Workshop Practice and Indian Knowledge System. IT is Group B. The explicit semester table controls over the inconsistent foreword.
-- Google accounts are regular students by default; JSON-key accounts do not have administrative/community privileges. Admin is assigned independently by the owner.
+- Google accounts are regular students by default; JSON-key accounts do not have administrative/community privileges. A single owner-verified **Master Admin** controls delegated Admin roles. No user is automatically promoted.
 
 ## Academic tools
 
@@ -43,7 +43,14 @@ Creates the production-mode frontend in `web-dist/`. Unlike the local preview, t
 
 Text discussions and optional HTTPS links only. Students can comment, react, follow, block, report and voluntarily share database-generated study milestones. Choose a predefined avatar or the Google profile image from the verified identity session. No custom image URLs, banners, media buckets, attachments or file-upload APIs. Markdown article source is displayed as safe plain text; rich formatting is a future enhancement.
 
-Community is **disabled by default** until authentication, moderation and permissions are verified on staging. Only a database-designated admin can publish shared academic resources or turn community publishing on.
+Community is **disabled by default** until authentication, moderation and permissions are verified on staging.
+
+## Administrative roles
+- **Master Admin:** the single owner account. Can promote and demote verified Google students, manage curriculum and global settings, toggle community publishing, publish resources, moderate content, suspend/restore accounts, and review the audit log.
+- **Admin:** can publish and edit authorised academic resources, resolve reports, hide/restore regular student posts and comments, and suspend/restore ordinary students. Cannot modify roles, change global settings, ban staff, or moderate other staff's content.
+- **Student:** personal academic workspace; eligible Google accounts can use community when enabled. No privileged operations.
+
+Roles, bans, and moderation are checked by the server and protected PostgreSQL functions. The Master role is unique and cannot be granted or removed through the website. A suspension retains the student's data but prevents account access and temporarily hides their public activity. Hiding content is reversible; an author's archived content is not restored by moderators. Role changes, suspensions, content visibility decisions and dismissed reports are recorded in the Master-only audit log.
 
 ## Repository
 

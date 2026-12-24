@@ -1,9 +1,10 @@
 import {neon} from '@neondatabase/serverless';
 import {authService} from './auth.js';
 import {ApiError,requireThat,json,readJSON,checkOrigin} from './security.js';
-import {ensureProfile,isAdmin,workspace,setProgress,completeOnboarding,updateProfile,updatePrivate,resourceMark,rateLimit} from './database.js';
-import {updateCatalog} from './admin.js';
+import {ensureProfile,accountAccess,workspace,setProgress,completeOnboarding,updateProfile,updatePrivate,resourceMark,rateLimit} from './database.js';
+import {updateCatalog,updateResource} from './admin.js';
 import {keyAuthRoute,keyCookie,keySession,revokeKeySession,clearKeyCookie} from './key-auth.js';
+import {staffRoute} from './moderation.js';
 import {communityRoute} from './community.js';
 
 function database(env){
@@ -43,25 +44,32 @@ export function createHandler({connect=database,auth=authService}={}){
       requireThat(path.startsWith('/api/'),404,'Route not found');
       const db=connect(env);
       const user=keyCookie(request)?await keySession(db,request):await identity.session(request);cookies=user.cookies||[];
-      const profile=await ensureProfile(db,user),admin=!user.id.startsWith('key_')&&await isAdmin(db,user.id);
+      const profile=await ensureProfile(db,user),access=await accountAccess(db,user.id),role=access.role,admin=role==='admin'||role==='master';
+      requireThat(!access.banReason,403,'Account suspended: '+(access.banReason||''));
       if(!['GET','HEAD'].includes(method))await rateLimit(db,user.id,'write',120,60);
       let result;
       if(path!=='/api/state'&&path!=='/api/onboarding'&&profile.onboarding_complete!==true)throw new ApiError(409,'Complete your account setup first');
-      if(path==='/api/state'&&method==='GET')result=await workspace(db,user,profile,admin);
+      if(path==='/api/state'&&method==='GET')result=await workspace(db,user,profile,role);
       else if(path==='/api/onboarding'&&method==='PUT')result=await completeOnboarding(db,user.id,await readJSON(request));
       else if(path==='/api/private'&&method==='PUT')result=await updatePrivate(db,user.id,await readJSON(request,300000),profile);
       else if(path==='/api/profile'&&method==='PUT')result=await updateProfile(db,user.id,await readJSON(request));
       else if(path==='/api/progress'&&method==='PUT')result=await setProgress(db,user.id,await readJSON(request),profile);
       else if(path==='/api/resource-mark'&&method==='PUT')result=await resourceMark(db,user.id,await readJSON(request));
       else if(path==='/api/admin/catalog'&&method==='PUT'){
-        requireThat(admin,403,'Administrator required');result=await updateCatalog(db,user.id,await readJSON(request,2000000));
-      } else if(path.startsWith('/api/community/')){requireThat(!user.id.startsWith('key_'),403,'Community requires Google sign-in');result=await communityRoute(db,user.id,path.slice('/api/community/'.length),method,request,admin,readJSON);}
+        requireThat(role==='master',403,'Master Admin required');result=await updateCatalog(db,user.id,await readJSON(request,2000000));
+      } else if(path==='/api/admin/resource'&&method==='PUT'){
+        requireThat(admin,403,'Administrator required');result=await updateResource(db,user.id,await readJSON(request,250000));
+      } else if(path.startsWith('/api/admin/'))result=await staffRoute(db,user.id,role,path.slice('/api/admin/'.length),method,request,readJSON);
+      else if(path.startsWith('/api/community/')){requireThat(!user.id.startsWith('key_'),403,'Community requires Google sign-in');result=await communityRoute(db,user.id,path.slice('/api/community/'.length),method,request,role,readJSON);}
       else throw new ApiError(404,'Route not found');
       const headers=new Headers();for(const c of cookies)headers.append('Set-Cookie',c);
       return json(result,200,headers);
     }catch(e){
       const headers=new Headers();for(const c of cookies)headers.append('Set-Cookie',c);
       if(e instanceof ApiError)return json({error:e.message},e.status,headers);
+      if(e?.code==='42501')return json({error:'You do not have permission to perform this action'},403,headers);
+      if(e?.code==='P0002')return json({error:'Record not found'},404,headers);
+      if(e?.code==='22023')return json({error:'Invalid moderation operation'},400,headers);
       if(e?.code==='23514'||e?.code==='23503'||e?.code==='22P02')return json({error:'Invalid or unavailable record'},400,headers);
       // Do not log request bodies, credentials, identity, or raw SQL errors.
       console.error('Covered API request failed',e?.code||e?.name||'Error');
