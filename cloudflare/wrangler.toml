@@ -1,0 +1,6 @@
+name = "covered-api"
+main = "api/index.js"
+compatibility_date = "2026-12-24"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+preview_urls = false

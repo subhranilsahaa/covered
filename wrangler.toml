@@ -1,0 +1,7 @@
+name = "covered"
+pages_build_output_dir = "./web-dist"
+compatibility_date = "2026-12-24"
+
+[[services]]
+binding = "COVERED_API"
+service = "covered-api"

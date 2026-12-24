@@ -1,29 +1,89 @@
-# Deployment
+# Covered production deployment: Neon + Cloudflare
 
-## Local preview
+The production backend and frontend are separate projects. Cloudflare Pages serves the UI; a Pages Function forwards same-origin `/api/*` requests through a service binding to a private Cloudflare Worker. The Worker verifies Neon Managed Better Auth sessions and queries PostgreSQL over Neon's serverless driver. No paid service or user media storage is required by the code. Check current provider quotas before launch.
 
-Run `npm test` then `npm run dev`. The local UI is useful for trying features, but it has no authentication and its state is browser-local.
+## 1. Create a Neon development branch
 
-## AWS Amplify Hosting (frontend preview only)
+Create a Neon project on the Free plan, and a separate development database branch. Enable **Managed Better Auth** there. Configure Google OAuth and add the exact Pages origin (for example `https://covered.pages.dev`) as a trusted domain. Google Cloud's authorized redirect URI must use the Neon Auth callback URL shown in the Neon console (`<NEON_AUTH_URL>/callback/google`). The app returns via its same-origin `/api/auth/finish` endpoint. Disable unwanted sign-in methods in the Neon console.
 
-The checked-in amplify.yml copies the static front-end into the build artifact directory. Connect this repository and its main branch in the Amplify Hosting console. Confirm the static build settings and review any charges. The /api/state request will fall back to browser storage when no backend is connected.
+Apply these SQL files in order using the migration-owner connection (not the application connection):
 
-**Important:** this static deployment is not a production shared academic platform. The owner studio, demo content and local progress are device-local. Do not collect student information or advertise account synchronization until the backend is ready.
+```sh
+psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/001_core.sql
+psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/002_application.sql
+psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/003_catalog.sql
+```
 
-## Production recommendation
+If 001 was already applied, run only the unapplied migrations. The migrations are intentionally not silently repeatable. Keep migration state and backups. The production schema starts empty; the old illustrative syllabus is **not** seeded as official content.
 
-Use a publicly accessible frontend on Amplify Hosting or Cloudflare Pages, backed by a separate PostgreSQL service such as Supabase. Configure Google sign-in with the chosen identity provider. Keep server-side privileged keys off the frontend. Add row-level security and independent authorization checks.
+Create a separate minimally privileged PostgreSQL login named `covered_app` (no ownership, no admin/DDL privileges, no neon_superuser membership). Run `neon/grants.sql` as migration owner. Verify the application role cannot mutate `covered.admins` or directly write `covered.xp_events`. The API uses only this role's connection string, not the migration owner's credential. Never enable direct browser access to these tables or expose the connection string.
 
-The existing Supabase migration at supabase/migrations/0001_core.sql is a reference foundation, not an active database. Review it, extend it through new migrations and test permission boundaries before applying it to a real environment.
+## 2. Deploy the API Worker
 
-Split the current per-account JSON record into normalized shared academic records and per-user progress. Implement stable identifiers, server-authorized moderation, unique XP event keys, backups, attachment storage with quotas, and import paths for existing JSON exports.
+Authenticate Wrangler with your own Cloudflare account. From the repository root:
 
-## Existing managed worker
+```sh
+npm ci
+npm test
+npm run deploy:api
+npx wrangler secret put DATABASE_URL --config cloudflare/wrangler.toml
+npx wrangler secret put NEON_AUTH_URL --config cloudflare/wrangler.toml
+npx wrangler secret put NEON_AUTH_COOKIE_SECRET --config cloudflare/wrangler.toml
+npx wrangler secret put APP_ORIGIN --config cloudflare/wrangler.toml
+```
 
-The worker adapter relies on identity headers provided and verified by the private hosting platform. It is NOT a general-purpose authentication system. Never deploy this worker as-is to a publicly accessible Cloudflare Worker, Amplify compute endpoint, or any other origin where a caller can spoof those headers. Replace the identity layer with a verified session or JWT and keep all user records scoped to that identity.
+Enter each value privately in the CLI (never in GitHub or chat). `DATABASE_URL` is the restricted role's Neon PostgreSQL URL. `NEON_AUTH_URL` is the branch's Auth base URL including the final `/auth` path, with no trailing slash. Generate a random cookie secret with `openssl rand -base64 32`. `APP_ORIGIN` is the exact public Pages origin, without a trailing slash or path.
 
-The D1 migration stores a JSON workspace per verified user with a revision for concurrency protection. No credential or private deployment identifier belongs in this repository.
+The Worker intentionally has `workers_dev = false` and no public route. Pages accesses it through a service binding. Auth uses the official framework-agnostic Neon Auth server proxy with same-origin cookies and a short, signed session cache. The Worker never accepts the old managed host's identity headers, user IDs or XP amounts as authorization.
 
-## Backups
+## 3. Deploy Pages
 
-Export JSON data from Admin studio. Save it in a controlled private location. For production, also schedule PostgreSQL and object storage backups; periodically test a restore in a separate environment.
+In Cloudflare Workers & Pages, create/connect the Pages project to this repo, selecting `neon-cloudflare` for staging. Set:
+
+- Build command: `npm ci && npm test && npm run build:pages`
+- Output directory: `web-dist`
+- Root directory: project root
+- Node: 22 or later
+- Service binding: `COVERED_API` → `covered-api` (declared in `wrangler.toml`).
+
+Confirm the binding exists for the intended deployment environment. If using a separate preview project or custom domain, give it a separate Worker/database branch and exact origin; this API intentionally rejects all other origins. Do not point arbitrary previews at production. The static frontend and API are same-origin and no browser database credential is necessary.
+
+## 4. Bootstrap an administrator
+
+Sign in through Google on the actual staging site once. Covered creates a profile from the verified session. As migration owner, review the generated profile ID and username in Neon SQL Editor, then insert the intended account into `covered.admins`:
+
+```sql
+SELECT user_id, username, display_name FROM covered.profiles;
+-- Substitute the verified ID of your own account:
+INSERT INTO covered.admins(user_id) VALUES ('<verified-user-id>');
+```
+
+Do not make the first user an admin automatically. Refresh the UI; Admin studio will appear. Import or create your verified syllabus and publish authorised resources. Admin studio reads local JSON syllabus files and transmits validated records only; there is no media-upload endpoint.
+
+## 5. Confirm before public launch
+
+- Perform a real Google sign-in, OAuth callback, session refresh and sign-out on the exact Pages domain. Verify invalid sessions and cross-origin mutations fail.
+- Use a second signed-in account to confirm progress, private planner, and bookmarks are isolated; admin routes fail; arbitrary XP and identity fields are rejected.
+- Confirm completion/undo/re-completion yields one XP award, and draft/archived topics and resources stay out of student views.
+- Ensure positive and negative community cases work (posts, links, comments, following, reactions, milestones, blocks, reports, moderation, own deletion and rate limits). Enable using Admin studio → Moderation only after these checks pass.
+- Review avatar behavior, mobile layout, jurisdiction-specific privacy requirements, student consent, moderation coverage and a deletion/support process.
+- Test backups/restores in a separate branch. The old browser-local backups can be salvaged for admin syllabus import; existing personal XP from the prototype is not trusted or automatically imported. Manual migration is required for any old private workspace.
+- Inspect Neon and Cloudflare free-plan quotas. No live provider has been provisioned or paid for by this repository.
+
+## Local verification
+
+```sh
+npm ci
+npm test
+npm run build:pages
+npm run build
+npx wrangler deploy --dry-run --config cloudflare/wrangler.toml
+```
+
+The API tests apply the PostgreSQL migrations in PGlite, use the restricted application role, and substitute verified test identities for external OAuth. This verifies authorization and database behavior locally; it does not prove live Google OAuth or Cloudflare/Neon network integration.
+
+Local Pages+Worker development: put development-only values in `cloudflare/.dev.vars` (ignored by Git), set the appropriate origin, and use `npm run dev:pages`. OAuth requires a trusted HTTPS origin for secure cookies. Use a staging HTTPS Pages deployment for the real sign-in round trip.
+
+## Legacy preview
+
+`npm run dev` retains a local-only experience. `npm run build` retains the legacy private host adapter. Do **not** deploy that adapter on a publicly accessible Worker: its identity headers are meaningful only behind the original trusted host. The Supabase reference migration and Amplify preview are kept for migration history, not production use.

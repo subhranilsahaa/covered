@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Window} from 'happy-dom';
+import {initial} from '../src/data.js';
+
+const wait=async predicate=>{for(let i=0;i<100;i++){if(predicate())return;await new Promise(r=>setTimeout(r,10));}throw Error('UI condition timed out');};
+test('production UI gates sign-in, uses scoped API and renders escaped community content',async()=>{
+  const window=new Window({url:'https://covered.example.org'});
+  window.confirm=()=>true;
+  window.document.write('<html><head><meta name="covered-mode" content="production"></head><body><div id="app"></div><div id="toast"></div><dialog id="dialog"></dialog></body></html>');
+  Object.assign(globalThis,{window,document:window.document,location:window.location,FormData:window.FormData,confirm:()=>true});
+  // Throw if production attempts any browser-local persistence.
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,get(){throw Error('No localStorage in production');}});
+  let signedIn=false,admin=false;
+  const state=initial();state.demo=false;state.profile.name='Test student';state.profile.username='student_a';state.profile.avatar='orange';
+  globalThis.fetch=async (url,options={})=>{
+    const path=url.split('?')[0];
+    if(path==='/api/state')return signedIn?Response.json({state,revision:0,catalogRevision:0,admin,community:true}):Response.json({error:'Sign in required'},{status:401});
+    if(path==='/api/progress'){const {topicId,completed}=JSON.parse(options.body);if(completed){state.progress[topicId]=new Date().toISOString();state.earned[topicId]=10;}return Response.json({ok:true});}
+    if(path==='/api/community/feed')return Response.json({posts:[{id:'post1',body:'Hello <script>alert(1)</script>',display_name:'Student',username:'classmate',avatar_key:'blue',created_at:new Date().toISOString(),own:false,following:false,reactions:0,comments:0}],next:null});
+    return Response.json({ok:true});
+  };
+  try{
+    await import('../src/app.js?unauthenticated');await wait(()=>document.querySelector('#google-login'));
+    assert.equal(document.querySelector('.shell'),null);
+    signedIn=true;
+    // Fresh document simulates reloading after OAuth.
+    const next=new Window({url:'https://covered.example.org'});
+    next.confirm=()=>true;
+    next.document.write('<html><head><meta name="covered-mode" content="production"></head><body><div id="app"></div><div id="toast"></div><dialog id="dialog"></dialog></body></html>');
+    Object.assign(globalThis,{window:next,document:next.document,location:next.location,FormData:next.FormData});
+    await import('../src/app.js?authenticated');await wait(()=>document.querySelector('.shell'));
+    assert.equal(document.querySelector('[data-action="go:admin"]'),null);
+    const topicButton=document.querySelector('[data-action^="topic:"]');assert.ok(topicButton);topicButton.click();
+    await wait(()=>document.querySelector('.check.done'));assert.equal(Object.values(state.earned)[0],10);
+    document.querySelector('[data-action="go:community"]').click();await wait(()=>document.querySelector('.post-body'));
+    assert.equal(document.querySelector('.post-body').textContent,'Hello <script>alert(1)</script>');
+    assert.equal(document.querySelector('.post-body script'),null);
+    document.querySelector('[data-action="go:profile"]').click();document.querySelector('[data-action="editprofile"]').click();
+    assert.ok(document.querySelector('select[name="avatar"]'));assert.equal(document.querySelector('input[name="avatar"]'),null);
+    await next.happyDOM.close();
+  }finally{await window.happyDOM.close();delete globalThis.localStorage;}
+});
