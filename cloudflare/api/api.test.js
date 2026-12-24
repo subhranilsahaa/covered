@@ -243,8 +243,12 @@ test('relational application, authorization and community boundaries',async t=>{
       p=(await prof(two,a.studentId))[1];assert.equal(p.profile.visible,true);assert.equal(p.profile.followers,1);assert.equal(p.profile.bio,'Study buddy');assert.equal(p.profile.activity_visible,false);
       assert.equal((await req(two,'/api/community/feed?studentId='+a.studentId))[1].posts.length>0,true);
       assert.equal((await dm(two,a.studentId,'Still one-way'))[0],403);
+      assert.equal((await req(two,base+'friends'))[1].items.length,0);
       assert.equal((await rel(one,b.studentId,'follow'))[0],200);
       assert.equal((await prof(two,a.studentId))[1].profile.can_message,true);
+      const friends=(await req(two,base+'friends?q=matrix.student'))[1];assert.equal(friends.items.length,1);assert.equal(friends.items[0].student_id,a.studentId);assert.equal(friends.items[0].can_message,true);
+      assert.equal((await req(two,base+'inbox'))[1].items.length,0);
+      assert.equal((await req(two,base+'friends?q=nomatch'))[1].items.length,0);
       assert.equal((await dm(two,a.studentId,'Hello <script>test</script>'))[0],200);
       const m=(await chat(one,b.studentId))[1].items[0];
       assert.equal(m.body,'Hello <script>test</script>');assert.equal(m.own,false);assert.equal(Date.parse(m.expires_at)-Date.parse(m.created_at),7*86400000);
@@ -259,11 +263,11 @@ test('relational application, authorization and community boundaries',async t=>{
       await query('SELECT covered.purge_expired_messages()');assert.equal((await query("SELECT count(*)::int AS n FROM covered.messages WHERE body='Expired'"))[0].n,0);
       assert.equal((await privacy(one,true,true,false))[0],200);
       assert.ok((await prof(two,a.studentId))[1].activity.length>0);
-      assert.equal((await dm(two,a.studentId,'Disabled'))[0],403);assert.equal((await chat(two,a.studentId))[0],403);
+      assert.equal((await dm(two,a.studentId,'Disabled'))[0],403);assert.equal((await req(two,base+'friends'))[1].items[0].can_message,false);assert.equal((await chat(two,a.studentId))[0],403);
       assert.equal((await privacy(one,true,true,true))[0],200);
       assert.equal((await rel(two,a.studentId,'block'))[0],200);
       assert.equal((await prof(two,a.studentId))[0],404);assert.equal((await prof(one,b.studentId))[0],404);
-      assert.equal((await chat(two,a.studentId))[0],404);assert.equal((await req(two,base+'inbox'))[1].items.length,0);
+      assert.equal((await chat(two,a.studentId))[0],404);assert.equal((await req(two,base+'friends'))[1].items.length,0);assert.equal((await req(two,base+'inbox'))[1].items.length,0);
       assert.equal((await rel(two,a.studentId,'unblock'))[0],200);
       assert.equal((await prof(two,a.studentId))[1].profile.follow_status,'none');
       assert.equal((await dm(two,a.studentId,'Unblocked but not followed'))[0],403);

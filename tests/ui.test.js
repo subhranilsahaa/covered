@@ -125,7 +125,8 @@ test('student discovery, stable profile ID, privacy panel, icons and messages',a
  globalThis.fetch=async(url,options={})=>{
   const path=url.split('?')[0],body=options.body?JSON.parse(options.body):null;calls.push({path,url,body});
   if(path==='/api/state')return Response.json({state,revision:0,catalogRevision:1,admin:false,community:true,communityPublishing:true});
-  if(path==='/api/community/social/people')return Response.json({items:[student],next:null});
+  if(path==='/api/community/social/people'||path==='/api/community/social/friends')return Response.json({items:[student],next:null});
+  if(path==='/api/community/social/inbox')return Response.json({items:messages.length?[{...student,body:messages[0].body,created_at:messages[0].created_at}]:[],next:null});
   if(path==='/api/community/social/profile')return Response.json({profile:student,activity:[{name:'Matrix rank',points:10,earned_at:new Date().toISOString()}]});
   if(path==='/api/community/feed')return Response.json({posts:[{id:'post1',username:'study.buddy',title:'Help with rank',body:'Any tips?',score:2,comments:1,created_at:new Date().toISOString()}]});
   if(path==='/api/community/social/messages'&&options.method==='POST'){messages.unshift({id:'m1',body:body.body,created_at:new Date().toISOString(),expires_at:new Date(Date.now()+604800000).toISOString(),own:true});return Response.json({ok:true});}
@@ -135,6 +136,12 @@ test('student discovery, stable profile ID, privacy panel, icons and messages',a
  };
  try{
   await import('../src/app.js?network');await wait(()=>document.querySelector('.shell'));
+  document.querySelector('.top [aria-label="Direct messages"]').click();await wait(()=>document.querySelector('.dm-list [data-action="network:chat:'+sid+'"]'));
+  assert.match(document.querySelector('.network-space').textContent,/Your friends/);
+  document.querySelector('[data-action="network:inbox-tab:chats"]').click();await wait(()=>document.querySelector('.network-space').textContent.includes('No active conversations'));
+  document.querySelector('[data-action="network:inbox-tab:friends"]').click();await wait(()=>document.querySelector('.dm-list [data-action="network:chat:'+sid+'"]'));
+  document.querySelector('.dm-list [data-action="network:chat:'+sid+'"]').click();await wait(()=>document.querySelector('[data-form="network:message"]'));
+  document.querySelector('[data-action="network:inbox"]').click();await wait(()=>document.querySelector('.dm-list'));
   document.querySelector('[data-action="more"]').click();assert.ok(document.querySelector('.explore-menu [data-action="go:syllabus"] svg'));
   document.querySelector('.explore-menu [data-action="go:people"]').click();await wait(()=>document.querySelector('.student-identity'));
   document.querySelector('.student-identity').click();await wait(()=>document.querySelector('.student-profile'));

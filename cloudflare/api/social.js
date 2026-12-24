@@ -57,6 +57,16 @@ export async function socialRoute(db,id,path,method,request,readJSON){
     await rateLimit(db,id,'relationship',60,600);
     await db.query('SELECT covered.social_relationship($1,$2,$3)',[id,other,operation]);return {ok:true};
   }
+  if(path==='friends'&&method==='GET'){
+    const q=str((url.searchParams.get('q')||'').replace(/^@/,''),80,{required:false}),offset=pageOffset(url);
+    const items=await db.query(`SELECT ${identity},${relation} FROM covered.follows f
+      JOIN covered.follows reverse ON reverse.follower_id=f.followed_id AND reverse.followed_id=f.follower_id AND reverse.status='accepted'
+      JOIN covered.profiles p ON p.user_id=f.followed_id
+      WHERE f.follower_id=$1 AND f.status='accepted' AND ${available}
+        AND ($2='' OR strpos(lower(p.username),lower($2))>0 OR strpos(lower(p.display_name),lower($2))>0)
+      ORDER BY (p.username=lower($2)) DESC,p.username,p.student_id LIMIT 31 OFFSET $3`,[id,q,offset]);
+    return page(items,offset);
+  }
   if(path==='inbox'&&method==='GET'){
     const offset=pageOffset(url);
     const items=await db.query(`WITH recent AS (

@@ -125,3 +125,14 @@
 .result-detail{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:4px}
 .search-result-icon{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:10px;background:var(--panel2);color:var(--accent)}
 @media(max-width:480px){.global-search input{font-size:14px}.global-search .btn{font-size:13px;padding:8px 10px}}
+
+/* A direct route to chats from every authenticated community page. */
+.top .top-messages{display:grid;place-items:center;width:42px;height:42px;padding:0;flex:none;border-radius:12px}
+.top .top-messages-active{color:var(--accent);border-color:var(--accent)}
+.dm-tabs{display:flex;gap:5px;border:1px solid var(--line);border-radius:12px;padding:4px;background:var(--panel)}
+.dm-tabs .btn{flex:1;min-height:38px;border-radius:8px}
+.dm-tabs .ghost{border-color:transparent}
+.dm-note{margin:12px 0;color:var(--muted)}
+.dm-friend-search{margin:12px 0}
+.dm-list .student-row{min-height:65px}
+@media(max-width:660px){.top .study-plan-shortcut{display:none}.top .top-messages{height:36px;width:36px;border-radius:9px}.top .actions{gap:4px}.top .actions>.btn{flex-shrink:0}.top>div:first-child{min-width:0}.top>div:first-child strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
