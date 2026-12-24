@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {initial,topics,stats,toggleTopic,xp,valid,subjects} from './src/data.js';
+test('progress reflects actual completed topics and never awards duplicate XP',()=>{let d=initial(),t=topics(subjects(d)[0])[0];assert.equal(stats(d,[t]).pct,0);toggleTopic(d,t);assert.equal(stats(d,[t]).pct,100);assert.equal(xp(d),10);toggleTopic(d,t);assert.equal(stats(d,[t]).pct,0);toggleTopic(d,t);assert.equal(xp(d),10)});
+test('semester filter and archived subjects',()=>{let d=initial();d.subjects[0].status='archived';assert.equal(subjects(d).length,3);d.settings.semester=2;assert.equal(subjects(d).length,0);assert.ok(valid(d))});

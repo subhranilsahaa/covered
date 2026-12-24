@@ -1,0 +1,10 @@
+{
+  "name": "covered",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test tests.mjs",
+    "dev": "node preview.mjs"
+  }
+}

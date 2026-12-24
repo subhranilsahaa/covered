@@ -1,0 +1,12 @@
+version: 1
+frontend:
+  phases:
+    build:
+      commands:
+        - node --test tests.mjs
+        - mkdir -p web-dist
+        - cp src/index.html src/style.css src/app.js src/data.js web-dist/
+  artifacts:
+    baseDirectory: web-dist
+    files:
+      - '**/*'
