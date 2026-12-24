@@ -2,12 +2,12 @@ import {programIds,programFor,catalogStream,isGroup,REGULATION} from '../../src/
 import {initial} from '../../src/data.js';
 import {ApiError,requireThat,object,str,bool,int,uuid,choice,list,httpsURL,avatars,kinds,statuses,googleAvatar} from './security.js';
 
-export const profileShape=p=>({id:p.user_id,name:p.display_name,username:p.username,college:p.college||'',stream:p.stream,semester:p.semester,bio:p.bio,avatar:p.avatar_key,googleAvatar:p.google_avatar_url,public:p.leaderboard_opt_in,onboarded:p.onboarding_complete});
+export const profileShape=p=>({id:p.user_id,name:p.display_name,username:p.username,studentId:p.student_id,privacy:{privateAccount:p.private_account,shareActivity:p.share_activity,allowMessages:p.allow_messages},college:p.college||'',stream:p.stream,semester:p.semester,bio:p.bio,avatar:p.avatar_key,googleAvatar:p.google_avatar_url,public:p.leaderboard_opt_in,onboarded:p.onboarding_complete});
 export async function ensureProfile(db,user){
   const existing=await db.query('SELECT * FROM covered.profiles WHERE user_id=$1',[user.id]);
   if(existing.length){const image=googleAvatar(user.image);if(image!==existing[0].google_avatar_url){return (await db.query("UPDATE covered.profiles SET google_avatar_url=$2,avatar_key=CASE WHEN $2::text IS NULL AND avatar_key='google' THEN 'orange' ELSE avatar_key END WHERE user_id=$1 RETURNING *",[user.id,image]))[0];}return existing[0];}
   const username='student_'+crypto.randomUUID().replaceAll('-','').slice(0,16);
-  const rows=await db.query('INSERT INTO covered.profiles(user_id,username,display_name,google_avatar_url) VALUES($1,$2,$3,$4) ON CONFLICT(user_id) DO UPDATE SET user_id=EXCLUDED.user_id RETURNING *',[user.id,username,String(user.name).trim().slice(0,80)||'Student',googleAvatar(user.image)]);
+  const rows=await db.query('INSERT INTO covered.profiles(user_id,username,display_name,google_avatar_url,student_id) VALUES($1,$2,$3,$4,$2) ON CONFLICT(user_id) DO UPDATE SET user_id=EXCLUDED.user_id RETURNING *',[user.id,username,String(user.name).trim().slice(0,80)||'Student',googleAvatar(user.image)]);
   return rows[0];
 }
 export async function accountAccess(db,id){const rows=await db.query('SELECT covered.staff_role($1) AS role,(SELECT reason FROM covered.bans WHERE user_id=$1) AS ban_reason',[id]);const a=rows[0];return {role:a?.role||'student',banReason:a?.ban_reason||null};}
@@ -76,9 +76,14 @@ async function validStream(db,value){
   return stream;
 }
 const validUsername=value=>{const username=str(value,32).toLowerCase();requireThat(/^[a-z0-9_.-]{3,32}$/.test(username),400,'Username must have 3–32 letters, digits, periods, dashes or underscores');return username;};
+async function reservedUsername(db,id,username){
+  if(!username.startsWith('student_'))return;
+  const p=(await db.query('SELECT username,student_id FROM covered.profiles WHERE user_id=$1',[id]))[0];
+  requireThat(username===p.username||username===p.student_id,400,'The student_ prefix is reserved for permanent student IDs');
+}
 export async function completeOnboarding(db,id,v){
   object(v,['name','username','college','stream']);
-  const values=[str(v.name,80),validUsername(v.username),str(v.college,120),await validStream(db,v.stream),id];
+  const username=validUsername(v.username);await reservedUsername(db,id,username);const values=[str(v.name,80),username,str(v.college,120),await validStream(db,v.stream),id];
   try{
     const rows=await db.query('UPDATE covered.profiles SET display_name=$1,username=$2,college=$3,stream=$4,semester=1,onboarding_complete=true WHERE user_id=$5 AND onboarding_complete=false RETURNING user_id',values);
     requireThat(rows.length,409,'Your account setup is already complete');
@@ -87,7 +92,7 @@ export async function completeOnboarding(db,id,v){
 }
 export async function updateProfile(db,id,v){
   object(v,['name','username','college','stream','semester','bio','avatar','public']);
-  const username=validUsername(v.username);
+  const username=validUsername(v.username);await reservedUsername(db,id,username);
   if(v.avatar==='google')requireThat((await db.query('SELECT google_avatar_url FROM covered.profiles WHERE user_id=$1',[id]))[0]?.google_avatar_url,400,'Google profile picture unavailable');
   const values=[str(v.name,80),username,str(v.college,120),await validStream(db,v.stream),int(v.semester,1,8),str(v.bio,500,{required:false}),choice(v.avatar,avatars),bool(v.public),id];
   try{await db.query('UPDATE covered.profiles SET display_name=$1,username=$2,college=$3,stream=$4,semester=$5,bio=$6,avatar_key=$7,leaderboard_opt_in=$8 WHERE user_id=$9',values);}catch(e){if(e.code==='23505')throw new ApiError(409,'Username is already taken');throw e;}

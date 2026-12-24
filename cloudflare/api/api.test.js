@@ -25,7 +25,7 @@ const topic=crypto.randomUUID(),hidden=crypto.randomUUID(),sid=crypto.randomUUID
 let a,b;
 test('relational application, authorization and community boundaries',async t=>{
   try{
-    for(const file of ['001_core.sql','002_application.sql','003_catalog.sql','004_onboarding_sem1.sql','005_json_login.sql','006_admin_roles.sql','007_discussion_feed.sql'])await db.exec(await fs.readFile(new URL('../../neon/'+file,import.meta.url),'utf8'));
+    for(const file of ['001_core.sql','002_application.sql','003_catalog.sql','004_onboarding_sem1.sql','005_json_login.sql','006_admin_roles.sql','007_discussion_feed.sql','008_social_profiles.sql'])await db.exec(await fs.readFile(new URL('../../neon/'+file,import.meta.url),'utf8'));
     await t.test('reject unauthenticated, spoofed and cross-origin requests',async()=>{
       assert.equal((await req(null,'/api/state','GET',undefined,{'oai-authenticated-user-id':one}))[0],401);
       assert.equal((await req(one,'/api/progress','PUT',{topicId:topic,completed:true},{Origin:'https://evil.example'}))[0],403);
@@ -211,6 +211,65 @@ test('relational application, authorization and community boundaries',async t=>{
       const other=(await req(one,'/api/community/feed?category=general'))[1].posts.find(x=>x.id!==p.id);
       assert.equal((await req(one,'/api/community/comment','POST',{postId:other.id,body:'Wrong thread',parentId:parent.id}))[0],404);
       const after=(await req(two,'/api/community/feed?category=study-help'))[1].posts[0];assert.equal(after.comments,2);
+    });
+    await t.test('stable student IDs, private profiles, follow requests, mutual DMs and expiry',async()=>{
+      const base='/api/community/social/',a=(await req(one,'/api/state'))[1].state.profile,b=(await req(two,'/api/state'))[1].state.profile;
+      assert.match(a.studentId,/^student_[0-9a-f]{16}$/);assert.notEqual(a.studentId,b.studentId);
+      const edit={name:a.name,username:'matrix.student',college:a.college,stream:a.stream,semester:a.semester,bio:'Study buddy',avatar:a.avatar,public:true};
+      assert.equal((await req(one,'/api/profile','PUT',edit))[0],200);
+      assert.equal((await req(one,'/api/state'))[1].state.profile.studentId,a.studentId);
+      assert.equal((await req(two,'/api/profile','PUT',{...edit,username:'matrix.student'}))[0],409);
+      assert.equal((await req(two,'/api/profile','PUT',{...edit,username:a.studentId}))[0],400);
+      await assert.rejects(query("UPDATE covered.profiles SET student_id='changed' WHERE user_id=$1",[one]),/Student ID is permanent/);
+      const rel=(who,target,operation)=>req(who,base+'relationship','POST',{studentId:target,operation});
+      const prof=(who,target)=>req(who,base+'profile?studentId='+target);
+      const dm=(who,target,body)=>req(who,base+'messages','POST',{studentId:target,body});
+      const chat=(who,target)=>req(who,base+'messages?studentId='+target);
+      const privacy=(who,privateAccount,shareActivity,allowMessages)=>req(who,base+'privacy','PUT',{privateAccount,shareActivity,allowMessages});
+      const post=(await req(one,'/api/community/feed?category=study-help'))[1].posts[0];
+      assert.equal((await privacy(one,true,false,true))[0],200);
+      const search=(await req(two,base+'people?q=%40matrix.student'))[1].items;
+      assert.equal(search.length,1);assert.equal(search[0].student_id,a.studentId);assert.ok(!Object.hasOwn(search[0],'user_id'));
+      let p=(await prof(two,a.studentId))[1];assert.equal(p.profile.visible,false);assert.equal(p.profile.bio,null);assert.equal(p.profile.college,null);assert.deepEqual(p.activity,[]);
+      assert.equal((await req(two,'/api/community/feed?studentId='+a.studentId))[1].posts.length,0);
+      assert.equal((await req(two,'/api/community/comments?post='+post.id))[0],404);
+      assert.equal((await req(two,'/api/community/vote','POST',{postId:post.id,vote:1}))[0],404);
+      assert.equal((await req(two,base+'connections?studentId='+a.studentId+'&kind=followers'))[0],403);
+      assert.equal((await rel(two,a.studentId,'follow'))[0],200);
+      assert.equal((await prof(two,a.studentId))[1].profile.follow_status,'pending');
+      assert.equal((await req(one,base+'requests'))[1].items[0].student_id,b.studentId);
+      assert.equal((await dm(two,a.studentId,'Not yet'))[0],403);
+      assert.equal((await rel(one,b.studentId,'accept'))[0],200);
+      p=(await prof(two,a.studentId))[1];assert.equal(p.profile.visible,true);assert.equal(p.profile.followers,1);assert.equal(p.profile.bio,'Study buddy');assert.equal(p.profile.activity_visible,false);
+      assert.equal((await req(two,'/api/community/feed?studentId='+a.studentId))[1].posts.length>0,true);
+      assert.equal((await dm(two,a.studentId,'Still one-way'))[0],403);
+      assert.equal((await rel(one,b.studentId,'follow'))[0],200);
+      assert.equal((await prof(two,a.studentId))[1].profile.can_message,true);
+      assert.equal((await dm(two,a.studentId,'Hello <script>test</script>'))[0],200);
+      const m=(await chat(one,b.studentId))[1].items[0];
+      assert.equal(m.body,'Hello <script>test</script>');assert.equal(m.own,false);assert.equal(Date.parse(m.expires_at)-Date.parse(m.created_at),7*86400000);
+      assert.equal((await chat(admin,a.studentId))[0],403);
+      assert.equal((await req(two,base+'inbox'))[1].items[0].student_id,a.studentId);
+      await assert.rejects(query("UPDATE covered.messages SET body='changed' WHERE id=$1",[m.id]),/permission denied/);
+      await assert.rejects(query("DELETE FROM covered.messages WHERE id=$1",[m.id]),/permission denied/);
+      await db.exec('RESET ROLE');
+      await query("INSERT INTO covered.messages(sender_id,recipient_id,body,created_at,expires_at) VALUES($1,$2,'Expired',now()-interval '8 days',now()-interval '1 day')",[one,two]);
+      await db.exec('SET ROLE covered_app');
+      assert.equal((await chat(one,b.studentId))[1].items.length,1);
+      await query('SELECT covered.purge_expired_messages()');assert.equal((await query("SELECT count(*)::int AS n FROM covered.messages WHERE body='Expired'"))[0].n,0);
+      assert.equal((await privacy(one,true,true,false))[0],200);
+      assert.ok((await prof(two,a.studentId))[1].activity.length>0);
+      assert.equal((await dm(two,a.studentId,'Disabled'))[0],403);assert.equal((await chat(two,a.studentId))[0],403);
+      assert.equal((await privacy(one,true,true,true))[0],200);
+      assert.equal((await rel(two,a.studentId,'block'))[0],200);
+      assert.equal((await prof(two,a.studentId))[0],404);assert.equal((await prof(one,b.studentId))[0],404);
+      assert.equal((await chat(two,a.studentId))[0],404);assert.equal((await req(two,base+'inbox'))[1].items.length,0);
+      assert.equal((await rel(two,a.studentId,'unblock'))[0],200);
+      assert.equal((await prof(two,a.studentId))[1].profile.follow_status,'none');
+      assert.equal((await dm(two,a.studentId,'Unblocked but not followed'))[0],403);
+      assert.equal((await rel(two,a.studentId,'follow'))[0],200);
+      assert.equal((await rel(one,b.studentId,'decline'))[0],200);
+      assert.equal((await prof(two,a.studentId))[1].profile.follow_status,'none');
     });
     await t.test('safe URL validation and server write rate limit',async()=>{
       assert.throws(()=>httpsURL('https://user:secret@example.org'));assert.throws(()=>httpsURL('data:text/html,hello'));assert.equal(httpsURL('https://example.org/'), 'https://example.org/');

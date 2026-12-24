@@ -77,4 +77,4 @@ export function createHandler({connect=database,auth=authService}={}){
     }
   };
 }
-export default {fetch:createHandler()};
+export default {fetch:createHandler(),scheduled(_event,env,ctx){ctx.waitUntil(database(env).query('SELECT covered.purge_expired_messages()'));}};

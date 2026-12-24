@@ -48,7 +48,7 @@ export async function keyAuthRoute(db,request,env,path){
     const id='key_'+crypto.randomUUID(),secret=random(),token=random();
     const username='student_'+crypto.randomUUID().replaceAll('-','').slice(0,16);
     await db.batch([
-      ['INSERT INTO covered.profiles(user_id,username,display_name) VALUES($1,$2,$3)',[id,username,'Student']],
+      ['INSERT INTO covered.profiles(user_id,username,display_name,student_id) VALUES($1,$2,$3,$2)',[id,username,'Student']],
       ['INSERT INTO covered.key_accounts(user_id,key_hash) VALUES($1,$2)',[id,await digest(secret)]],
       await sessionCommand(id,token)
     ]);

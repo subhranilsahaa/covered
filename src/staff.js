@@ -18,7 +18,7 @@ export function createStaff({api,render,toast,modal,close,role}){
   const feedback=()=>error?'<div class="notice" role="alert">'+esc(error)+'</div>':loading?'<div class="notice">Loading…</div>':'';
   function userRow(u){
     const master=role()==='master',manageable=!u.self&&u.role!=='master'&&(master||u.role==='student');
-    const actions=manageable?(master&&!u.key_account&&u.onboarding_complete&&!u.banned?btn(u.role==='admin'?'Remove Admin':'Promote to Admin','role:'+u.username+':'+(u.role==='admin'?'0':'1')):'')+btn(u.banned?'Unban':'Ban account','ban:'+u.username+':'+(u.banned?'0':'1'),u.banned?'':'danger'):'';
+    const actions=manageable?(master&&!u.key_account&&u.onboarding_complete&&!u.banned?btn(u.role==='admin'?'Remove Admin':'Promote to Admin','role:'+(u.student_id||u.username)+':'+(u.role==='admin'?'0':'1')):'')+btn(u.banned?'Unban':'Ban account','ban:'+(u.student_id||u.username)+':'+(u.banned?'0':'1'),u.banned?'':'danger'):'';
     return '<article class="item staff-entry"><div class="staff-info"><div class="row wrap"><b>'+esc(u.display_name)+'</b>'+roleBadge(u.role)+(u.banned?'<span class="role-badge suspended">Banned</span>':'')+(u.self?'<span class="small muted">You</span>':'')+'</div><div class="small muted">@'+esc(u.username)+' · '+esc(u.key_account?'JSON-key account':'Google account')+'</div><div class="small muted">'+esc([u.college,u.stream].filter(Boolean).join(' · '))+(u.onboarding_complete?'':' · Setup incomplete')+'</div>'+(u.banned?'<p class="small">Ban reason: '+esc(u.reason)+'</p>':'')+'</div><div class="staff-actions">'+actions+'</div></article>';
   }
   function page(tab){
@@ -30,23 +30,23 @@ export function createStaff({api,render,toast,modal,close,role}){
     modal(title,'<form class="form" data-form="staff:'+esc(action)+':'+esc(id)+':'+esc(v)+'"><label>Reason<textarea name="reason" maxlength="500" '+(required?'required':'')+' placeholder="Explain the moderation decision"></textarea></label><button class="btn primary" type="submit">Confirm</button></form>');
   }
   async function action(value){
-    const [a,id,v]=value.split(':');
+    const [a,id,v]=value.split(':');const user=users.find(u=>(u.student_id||u.username)===id),handle=user?.username||id;
     if(a==='refresh')return load(id);
     if(a==='more')return load(id,true);
     if(a==='kind'){kind=id;return load('content');}
     if(a==='status'){status=id;return load('content');}
     if(a==='role'){
-      if(!confirm((v==='1'?'Promote @':'Remove Admin role from @')+id+'?'))return;
-      try{await api('/api/admin/users/role','PUT',{username:id,promote:v==='1'});toast('Role updated');await load('users');}catch(e){toast(e.message);}return;
+      if(!confirm((v==='1'?'Promote @':'Remove Admin role from @')+handle+'?'))return;
+      try{await api('/api/admin/users/role','PUT',{...(user?.student_id?{studentId:id}:{username:id}),promote:v==='1'});toast('Role updated');await load('users');}catch(e){toast(e.message);}return;
     }
-    if(a==='ban')return reasonModal((v==='1'?'Suspend @':'Restore @')+id,id,'ban',v,v==='1');
+    if(a==='ban')return reasonModal((v==='1'?'Suspend @':'Restore @')+handle,id,'ban',v,v==='1');
     if(a==='moderate')return reasonModal((v==='1'?'Hide ':'Restore ')+kind,id,'moderate',v);
   }
   async function submit(form){
     const [,a,id,v]=form.dataset.form.split(':'),data=Object.fromEntries(new FormData(form)),button=form.querySelector('button[type=submit]');button.disabled=true;
     try{
       if(a==='search'){if(id==='users')usersQuery=data.q;else contentQuery=data.q;await load(id);return;}
-      if(a==='ban')await api('/api/admin/users/ban','PUT',{username:id,banned:v==='1',reason:data.reason||''});
+      if(a==='ban')await api('/api/admin/users/ban','PUT',{...(users.some(u=>u.student_id===id)?{studentId:id}:{username:id}),banned:v==='1',reason:data.reason||''});
       else if(a==='moderate')await api('/api/admin/content','PUT',{id,kind,hide:v==='1',reason:data.reason});
       close();toast('Moderation decision saved');await load(a==='ban'?'users':'content');
     }catch(e){toast(e.message);}finally{button.disabled=false;}

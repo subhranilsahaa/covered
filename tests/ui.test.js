@@ -114,3 +114,43 @@ test('discussion feed filters, composer, reversible voting and threaded reply co
     assert.equal(document.querySelector('option[value="milestones"]'),null);
   }finally{await window.happyDOM.close();}
 });
+
+test('student discovery, stable profile ID, privacy panel, icons and messages',async()=>{
+ const window=new Window({url:'https://covered.example.org'});window.confirm=()=>true;
+ window.document.write('<html><head><meta name="covered-mode" content="production"></head><body><div id="app"></div><div id="toast"></div><dialog id="dialog"></dialog></body></html>');
+ Object.assign(globalThis,{window,document:window.document,location:window.location,FormData:window.FormData,confirm:()=>true});
+ const sid='student_0123456789abcdef',own='student_abcdef0123456789',state=initial();state.profile.onboarded=true;state.profile.studentId=own;state.profile.id='google-test';state.resources.push({id:'resource1',title:'Rank study notes',kind:'materials',category:'Notes',body:'Matrix rank',status:'published'});
+ const student={student_id:sid,username:'study.buddy',display_name:'Study buddy',follow_status:'accepted',follows_you:true,can_message:true,visible:true,followers:1,following:1,activity_visible:true};
+ const calls=[],messages=[];
+ globalThis.fetch=async(url,options={})=>{
+  const path=url.split('?')[0],body=options.body?JSON.parse(options.body):null;calls.push({path,url,body});
+  if(path==='/api/state')return Response.json({state,revision:0,catalogRevision:1,admin:false,community:true,communityPublishing:true});
+  if(path==='/api/community/social/people')return Response.json({items:[student],next:null});
+  if(path==='/api/community/social/profile')return Response.json({profile:student,activity:[{name:'Matrix rank',points:10,earned_at:new Date().toISOString()}]});
+  if(path==='/api/community/feed')return Response.json({posts:[{id:'post1',username:'study.buddy',title:'Help with rank',body:'Any tips?',score:2,comments:1,created_at:new Date().toISOString()}]});
+  if(path==='/api/community/social/messages'&&options.method==='POST'){messages.unshift({id:'m1',body:body.body,created_at:new Date().toISOString(),expires_at:new Date(Date.now()+604800000).toISOString(),own:true});return Response.json({ok:true});}
+  if(path==='/api/community/social/messages')return Response.json({items:messages,next:null});
+  if(path==='/api/community/social/privacy')return Response.json({student_id:own,private_account:body?.privateAccount??false,share_activity:body?.shareActivity??false,allow_messages:body?.allowMessages??true});
+  return Response.json({items:[],next:null});
+ };
+ try{
+  await import('../src/app.js?network');await wait(()=>document.querySelector('.shell'));
+  document.querySelector('[data-action="more"]').click();assert.ok(document.querySelector('.explore-menu [data-action="go:syllabus"] svg'));
+  document.querySelector('.explore-menu [data-action="go:people"]').click();await wait(()=>document.querySelector('.student-identity'));
+  document.querySelector('.student-identity').click();await wait(()=>document.querySelector('.student-profile'));
+  assert.match(document.querySelector('.student-profile').textContent,new RegExp(sid));
+  assert.match(document.querySelector('.network-space').textContent,/Matrix rank/);
+  document.querySelector('[data-action="network:chat:'+sid+'"]').click();await wait(()=>document.querySelector('[data-form="network:message"]'));
+  const form=document.querySelector('[data-form="network:message"]');form.querySelector('textarea').value='Hi <img src=x onerror=alert(1)>';
+  form.dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await wait(()=>document.querySelector('.message-bubble'));
+  assert.equal(document.querySelector('.message-bubble p').textContent,'Hi <img src=x onerror=alert(1)>');assert.equal(document.querySelector('.message-bubble img'),null);
+  document.querySelector('[data-action="go:privacy"]').click();await wait(()=>document.querySelector('[data-form="network:privacy"]'));
+  const pf=document.querySelector('[data-form="network:privacy"]');pf.querySelector('[name=privateAccount]').checked=true;pf.dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));
+  await wait(()=>calls.some(x=>x.path.endsWith('/privacy')&&x.body?.privateAccount));assert.ok(document.querySelector('[name=privateAccount]').checked);
+  const globalForm=document.querySelector('[data-form="global-search"]');globalForm.querySelector('[name=q]').value='rank';globalForm.dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));
+  await wait(()=>document.querySelector('.global-results [data-action="network:profile:'+sid+'"]'));
+  assert.deepEqual([...document.querySelectorAll('.global-results h2')].map(x=>x.textContent),['People','Discussions','Study materials']);
+  assert.ok(document.querySelector('.global-results [data-action="global:post:post1"]'));
+  document.querySelector('.global-results [data-action="global:resource:resource1"]').click();assert.match(document.querySelector('.article').textContent,/Matrix rank/);
+ }finally{await window.happyDOM.close();}
+});
