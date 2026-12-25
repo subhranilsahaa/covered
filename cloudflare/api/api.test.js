@@ -373,6 +373,26 @@ test('relational application, authorization and community boundaries',async t=>{
       assert.equal((await handler(state(domain+'.example.org'),enabled)).status,403);
       assert.equal((await handler(new Request(domain+'/api/progress',{method:'PUT',headers:{Origin:origin}}),enabled)).status,403);
     });
+    await t.test('JSON key limits accommodate a shared classroom network and still block abuse',async()=>{
+      const ip='192.0.2.42';
+      const call=(path,body,source=ip)=>handler(new Request(origin+'/api/auth/key/'+path,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':source},body:JSON.stringify(body)}),env);
+      let supplied;
+      for(let i=0;i<6;i++){
+        const r=await call('create',{});assert.equal(r.status,201);
+        supplied=(await r.json()).key;
+      }
+      const enc=new TextEncoder(),hkey=await crypto.subtle.importKey('raw',enc.encode(env.NEON_AUTH_COOKIE_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+      const sourceHash=async(action)=>Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',hkey,enc.encode('covered-key-auth:'+action+':'+ip)))).map(x=>x.toString(16).padStart(2,'0')).join('');
+      await query('UPDATE covered.key_auth_limits SET count=59 WHERE source_hash=$1',[await sourceHash('create')]);
+      assert.equal((await call('create',{})).status,201);
+      assert.equal((await call('create',{})).status,429);
+      assert.equal((await call('create',{},'192.0.2.43')).status,201);
+      assert.equal((await call('login',supplied)).status,200);
+      await query('UPDATE covered.key_auth_limits SET count=179 WHERE source_hash=$1',[await sourceHash('login')]);
+      assert.equal((await call('login',supplied)).status,200);
+      assert.equal((await call('login',supplied)).status,429);
+      assert.equal((await call('login',supplied,'192.0.2.43')).status,200);
+    });
     await t.test('safe URL validation and server write rate limit',async()=>{
       assert.throws(()=>httpsURL('https://user:secret@example.org'));assert.throws(()=>httpsURL('data:text/html,hello'));assert.equal(httpsURL('https://example.org/'), 'https://example.org/');
       await query("UPDATE covered.rate_limits SET bucket=floor(extract(epoch from now())/600)::bigint,count=5 WHERE user_id=$1 AND action='post'",[one]);

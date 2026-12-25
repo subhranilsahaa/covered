@@ -3,6 +3,9 @@
 // session tokens are independently generated, hashed, and expire in seven days.
 import {ApiError,requireThat,json,readJSON,object} from './security.js';
 const COOKIE='__Host-covered_key_session',DAYS=7;
+// A classroom may share a single NAT address. Preserve IP-based abuse
+// protection without limiting legitimate signups to five per hour.
+const PUBLIC_HOURLY_LIMIT={create:60,login:180};
 const enc=new TextEncoder();
 const hex=b=>Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,'0')).join('');
 const random=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
@@ -44,7 +47,7 @@ export async function keyAuthRoute(db,request,env,path){
   requireThat(request.method==='POST',405,'POST required');
   if(path==='key/create'){
     object(await readJSON(request,1024),[]);
-    await ratePublic(db,request,env,'create',5);
+    await ratePublic(db,request,env,'create',PUBLIC_HOURLY_LIMIT.create);
     const id='key_'+crypto.randomUUID(),secret=random(),token=random();
     const username='student_'+crypto.randomUUID().replaceAll('-','').slice(0,16);
     await db.batch([
@@ -56,7 +59,7 @@ export async function keyAuthRoute(db,request,env,path){
   }
   if(path==='key/login'){
     const v=keyFile(await readJSON(request,2048));
-    await ratePublic(db,request,env,'login',30);
+    await ratePublic(db,request,env,'login',PUBLIC_HOURLY_LIMIT.login);
     const rows=await db.query('SELECT user_id FROM covered.key_accounts WHERE user_id=$1 AND key_hash=$2',[v.accountId,await digest(v.secret)]);
     requireThat(rows.length,401,'This login key is not valid');
     const token=random();
