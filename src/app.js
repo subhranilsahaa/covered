@@ -1,3 +1,4 @@
+import {requestJSON as api} from './api-client.js';
 import {initial,uid,active,topics,subjects,availableSubjects,electiveKey,stats,xp,toggleTopic,valid,today} from './data.js';
 import {programs,programFor,REGULATION,curriculumGroups,isGroup,universities,CALCUTTA} from './curriculum.js';
 import {createCommunity,avatarHTML,roleBadge} from './community.js';
@@ -126,11 +127,6 @@ async function runGlobalSearch(value){
   if(serial===globalSerial){globalLoading=false;render();}
 }
 function globalSearchAction(value){const [kind,id]=value.split(':');if(kind==='people')return network.searchPeople(globalQuery);if(kind==='post'){go('community',true);social.showPost(id);return;}if(kind==='resource'){const r=d.resources.find(r=>r.id===id&&r.status==='published');if(r){go(r.kind);selectedResource=id;render();}}}
-async function api(path,method='GET',body){
-  const response=await fetch(path,{method,credentials:'same-origin',headers:body===undefined?{}:{'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
-  const data=await response.json().catch(()=>({error:'Service unavailable'}));
-  if(!response.ok){const err=new Error(data.error||'Request failed');err.status=response.status;throw err;}return data;
-}
 const social=createCommunity({api,render,toast,modal,close:()=>dialog.close(),isMaster:masterAllowed,canPublish:()=>communityPublishing});
 const network=createNetwork({api,render,toast,navigate:p=>go(p,true),ownProfile:()=>d.profile,canPublish:()=>communityPublishing,openFeed:(id,username)=>{go('community',true);social.showAuthor(id,username);}});
 const staff=createStaff({api,render,toast,modal,close:()=>dialog.close(),role:()=>adminRole});
