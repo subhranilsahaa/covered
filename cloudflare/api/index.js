@@ -6,6 +6,7 @@ import {updateCatalog,updateResource} from './admin.js';
 import {keyAuthRoute,keyCookie,keySession,revokeKeySession,clearKeyCookie} from './key-auth.js';
 import {staffRoute} from './moderation.js';
 import {communityRoute} from './community.js';
+import {observeHandler} from './observability.js';
 
 function database(env){
   requireThat(env.DATABASE_URL,503,'Database is not configured');
@@ -74,9 +75,9 @@ export function createHandler({connect=database,auth=authService}={}){
       if(e?.code==='22023')return json({error:'Invalid moderation operation'},400,headers);
       if(e?.code==='23514'||e?.code==='23503'||e?.code==='22P02')return json({error:'Invalid or unavailable record'},400,headers);
       // Do not log request bodies, credentials, identity, or raw SQL errors.
-      console.error('Backrow API request failed',e?.code||e?.name||'Error');
+      console.error(JSON.stringify({event:'api_unexpected_error'}));
       return json({error:'Service temporarily unavailable'},503,headers);
     }
   };
 }
-export default {fetch:createHandler(),scheduled(_event,env,ctx){ctx.waitUntil(database(env).query('SELECT covered.purge_expired_messages()'));}};
+export default {fetch:observeHandler(createHandler()),scheduled(_event,env,ctx){ctx.waitUntil(database(env).query('SELECT covered.purge_expired_messages()'));}};
