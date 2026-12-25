@@ -43,7 +43,7 @@ export async function workspace(db,user,profile,role){
   const stream=profile.stream,university=profile.university||'MAKAUT',sameProfile=prefs.university===university&&prefs.stream===stream,semester=sameProfile&&Number.isInteger(prefs.semester)?prefs.semester:profile.semester;
   const options=curriculum.filter(c=>c.status==='published'&&c.university===university&&catalogStream(c.stream,stream,c.university,c.regulation,c.semester));
   const c=options.find(c=>c.semester===semester&&sameProfile&&c.regulation===prefs.regulation)
-    ||options.find(c=>c.semester===semester&&c.regulation===regulationFor(university))||options.find(c=>c.semester===semester);
+    ||options.find(c=>c.semester===semester&&c.regulation===regulationFor(university,stream))||options.find(c=>c.semester===semester);
   const byId=new Map(curriculum.map(x=>[x.id,x]));
   const visibleSubs=admin?subs:subs.filter(s=>{const c=byId.get(s.curriculum_id);return c&&c.university===university&&catalogStream(c.stream,stream,c.university,c.regulation,c.semester);});
   const modulesBySubject=new Map(),topicsByModule=new Map();for(const m of mods){if(!modulesBySubject.has(m.subject_id))modulesBySubject.set(m.subject_id,[]);modulesBySubject.get(m.subject_id).push(m);}for(const t of ts){if(!topicsByModule.has(t.module_id))topicsByModule.set(t.module_id,[]);topicsByModule.get(t.module_id).push(t);}
@@ -52,7 +52,7 @@ export async function workspace(db,user,profile,role){
   const visibleResources=admin?resources:resources.filter(r=>!links.some(l=>l.resource_id===r.id)||links.some(l=>l.resource_id===r.id&&visibleTopicIds.has(l.topic_id)));
   return {revision:p.revision||0,catalogRevision:cfg.catalog_revision||0,admin,role,community:(cfg.community_enabled===true||role==='master')&&!id.startsWith('key_'),communityPublishing:cfg.community_enabled===true&&!id.startsWith('key_'),state:{
     ...defaults,demo:false,settings:{...defaults.settings,...prefs,name:(cfg.site_name&&cfg.site_name!=='Covered'?cfg.site_name:'Backrow'),accent:cfg.accent||defaults.settings.accent,xp:cfg.xp_topic??10,
-      university,stream,regulation:c?.regulation||regulationFor(university),semester,electives:prefs.electives||{},
+      university,stream,regulation:c?.regulation||regulationFor(university,stream),semester,electives:prefs.electives||{},
       features:{...defaults.settings.features,...(cfg.features||{})}},
     profile:profileShape(profile),semesters:[...new Set([...Array.from({length:8},(_,i)=>i+1),...curriculum.map(x=>x.semester)])],
     colleges:schools.map(s=>s.short_name),programmes:curriculum.filter(c=>c.status==='published'&&!isGroup(c.stream)).map(c=>({id:c.stream,university:c.university})),streams:[...new Set([...programIds,...curriculum.filter(c=>c.status==='published'&&!isGroup(c.stream)).map(x=>x.stream),...(profile.onboarding_complete&&!isGroup(profile.stream)?[profile.stream]:[]),...(admin?(cfg.streams||[]).filter(x=>!isGroup(x)):[])])],

@@ -210,6 +210,10 @@ test('university programme selector and optional paper controls are functional o
  try{
   await import('../src/app.js?universities');await wait(()=>document.querySelector('#onboarding-form'));
   const f=document.querySelector('#onboarding-form'),u=f.querySelector('[name=university]'),prog=f.querySelector('[name=stream]');
+  u.value='Jadavpur University';u.dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert.ok([...prog.options].some(x=>x.value==='Mechanical Engineering'));
+  assert.ok([...prog.options].some(x=>x.value==='Construction Engineering'));
+  assert.ok(![...prog.options].some(x=>x.value==='ME'));
   u.value=university;u.dispatchEvent(new window.Event('change',{bubbles:true}));
   assert.ok([...prog.options].some(x=>x.value===stream));assert.ok(![...prog.options].some(x=>x.value==='IT'));
   f.querySelector('[name=college]').value='University campus';prog.value=stream;f.querySelector('[name=semester]').value='5';

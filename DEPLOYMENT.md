@@ -18,12 +18,12 @@ psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/006_admin_roles.sql
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/007_discussion_feed.sql
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/008_social_profiles.sql
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/009_multiversity.sql
-for f in neon/010_calcutta_sem*.sql neon/011_jadavpur_sem*.sql neon/012_multiversity_revision.sql; do
+for f in neon/010_calcutta_sem*.sql neon/011_jadavpur_sem*.sql neon/012_multiversity_revision.sql neon/013_ju_mechanical_sem*.sql neon/014_ju_mechanical_revision.sql; do
   psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f "$f" || exit 1
 done
 ```
 
-If 001 was already applied, run only the unapplied migrations. The migrations are intentionally not silently repeatable. Keep migration state and backups. Migration 004 installs the uploaded MAKAUT Semester I catalogue; the old illustrative syllabus is **not** seeded as official content. The migration is non-destructive and existing profiles go through setup once; existing progress survives. Migrations 009–012 add the two university catalogues and elective metadata without overwriting MAKAUT or existing student progress. Test against a database branch before applying them to the live database.
+If 001 was already applied, run only the unapplied migrations. The migrations are intentionally not silently repeatable. Keep migration state and backups. Migration 004 installs the uploaded MAKAUT Semester I catalogue; the old illustrative syllabus is **not** seeded as official content. The migration is non-destructive and existing profiles go through setup once; existing progress survives. Migrations 009–012 add the two university catalogues and elective metadata without overwriting MAKAUT or existing student progress. Migrations 013–014 add the 2025 JU Mechanical Engineering catalogue, with stable IDs and an idempotent revision increment. Test against a database branch before applying them to the live database.
 
 Create a separate minimally privileged PostgreSQL login named `covered_app` (no ownership, no admin/DDL privileges, no neon_superuser membership). Run `neon/grants.sql` as migration owner. Verify the application role cannot mutate `covered.admins` or directly write `covered.xp_events`. The API uses only this role's connection string, not the migration owner's credential. Never enable direct browser access to these tables or expose the connection string.
 

@@ -315,8 +315,54 @@ test('relational application, authorization and community boundaries',async t=>{
       assert.equal((await req('calcutta_test','/api/profile','PUT',{name:profile.name,username:profile.username,college:profile.college,university:ju,stream:'Construction Engineering',semester:8,avatar:profile.avatar,bio:'',public:false}))[0],200);
       c=await get('calcutta_test');assert.equal(c.state.settings.semester,8);assert.ok(c.state.progress[t1]);assert.equal(subjects(c.state).length,1);assert.equal(subjects(c.state)[0].credits,12);
       assert.equal((await req('calcutta_test','/api/progress','PUT',{topicId:t2,completed:true}))[0],404);
-      const counts=await query("SELECT c.university,count(DISTINCT s.id)::int AS papers,count(t.id)::int AS topics FROM covered.curricula c JOIN covered.subjects s ON s.curriculum_id=c.id JOIN covered.modules m ON m.subject_id=s.id JOIN covered.topics t ON t.module_id=m.id WHERE c.university IN ($1,$2) GROUP BY c.university ORDER BY c.university",[cu,ju]);
+      const counts=await query("SELECT c.university,count(DISTINCT s.id)::int AS papers,count(t.id)::int AS topics FROM covered.curricula c JOIN covered.subjects s ON s.curriculum_id=c.id JOIN covered.modules m ON m.subject_id=s.id JOIN covered.topics t ON t.module_id=m.id WHERE c.university IN ($1,$2) AND c.stream<>'Mechanical Engineering' GROUP BY c.university ORDER BY c.university",[cu,ju]);
       assert.deepEqual(counts.map(x=>x.papers),[53,100]);
+    });
+    await t.test('JU 2025 Mechanical Engineering curriculum and elective isolation',async()=>{
+      const ju='Jadavpur University',me='Mechanical Engineering',id='ju_me_test';
+      const get=async user=>(await req(user,'/api/state'))[1];
+      await get(id);
+      const profile={name:'JU Mechanical',username:id,college:'Jadavpur University',university:ju,stream:me,semester:5};
+      assert.equal((await req(id,'/api/onboarding','PUT',{...profile,university:'MAKAUT'}))[0],400);
+      assert.equal((await req(id,'/api/onboarding','PUT',profile))[0],200);
+      const result=await get(id),s=result.state;
+      assert.equal(s.settings.regulation,'2025');
+      assert.equal(s.settings.semester,5);
+      assert.ok(s.subjects.every(x=>x.university===ju&&x.stream===me&&x.regulation==='2025'));
+      assert.equal(s.subjects.length,126);
+      assert.equal(s.subjects.flatMap(x=>x.modules).flatMap(x=>x.topics).length,2009);
+      const expectedCredits=[22,21.5,20,21,21,21.5,14,12];
+      for(let sem=1;sem<=8;sem++){
+        const courses=s.subjects.filter(x=>x.semester===sem),seen=new Set();
+        assert.ok(courses.length);
+        const total=courses.filter(x=>{if(!x.optionGroup)return true;if(seen.has(x.optionGroup))return false;seen.add(x.optionGroup);return true;}).reduce((n,x)=>n+x.credits,0);
+        assert.equal(total,expectedCredits[sem-1]);
+      }
+      const groups=s.subjects.filter(x=>x.optionGroup).reduce((g,x)=>{(g[x.optionGroup]??=[]).push(x);return g;},{});
+      assert.deepEqual(Object.values(groups).map(x=>x.length).sort((a,b)=>a-b),[10,10,12,13,13,14]);
+      assert.equal(s.subjects.find(x=>x.code==='ME/IN/421').credits,12);
+      assert.equal(s.subjects.filter(x=>!x.modules.length).length,3);
+      assert.ok(s.subjects.find(x=>x.name==='Industrial Quality Management'&&x.modules.length===0));
+      assert.ok(s.subjects.find(x=>x.name==='Physical Science for Mechanical Engineering'&&x.modules.some(m=>m.name.startsWith('Part B'))));
+      const {subjects,electiveKey,availableSubjects}=await import('../../src/data.js');
+      assert.equal(subjects(s).length,6);
+      const optional=availableSubjects(s).filter(x=>x.optionGroup==='Professional Elective II');
+      assert.equal(optional.length,10);
+      const [a,b]=optional,topic=a.modules[0].topics[0].id,other=b.modules[0].topics[0].id;
+      assert.equal((await req(id,'/api/progress','PUT',{topicId:topic,completed:true}))[0],400);
+      const pref={revision:result.revision,settings:{theme:'dark',goal:5,university:ju,stream:me,regulation:'2025',semester:5,electives:{[electiveKey(a)]:a.id}},exams:[],tasks:[],attempts:[]};
+      assert.equal((await req(id,'/api/private','PUT',pref))[0],200);
+      assert.equal((await req(id,'/api/progress','PUT',{topicId:topic,completed:true}))[0],200);
+      assert.equal((await req(id,'/api/progress','PUT',{topicId:other,completed:true}))[0],400);
+      const state=(await get(id)).state;assert.equal(subjects(state).length,7);assert.equal(state.earned[topic],10);
+      const construction=(await get('jadavpur_test')).state;
+      assert.ok(construction.subjects.every(x=>x.stream==='Construction Engineering'));
+      assert.equal((await req('jadavpur_test','/api/progress','PUT',{topicId:topic,completed:true}))[0],404);
+      const makaut='makaut_me_test';await get(makaut);
+      assert.equal((await req(makaut,'/api/onboarding','PUT',{...profile,username:makaut,university:'MAKAUT',stream:'ME',semester:1}))[0],200);
+      const ms=(await get(makaut)).state;
+      assert.ok(ms.subjects.length&&ms.subjects.every(x=>x.university==='MAKAUT'));
+      assert.equal(ms.settings.regulation,'2026–27');
     });
     await t.test('custom domain requires activation and isolates request origins',async()=>{
       const domain='https://backrow.site', enabled={...env,BACKROW_ORIGIN:domain};

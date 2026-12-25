@@ -1,7 +1,7 @@
 // MAKAUT 2026–27, Semester I. Group assignments from Part III, pages 7–8.
 export const REGULATION='2026–27';
 export const COMMON='MAKAUT Common', GROUP_A='MAKAUT Group A', GROUP_B='MAKAUT Group B';
-export const CALCUTTA='University of Calcutta', JADAVPUR='Jadavpur University', CU_COMMON='CU Chemical Technology Common', CU_REG='2019–20', JU_REG='Supplied syllabus';
+export const CALCUTTA='University of Calcutta', JADAVPUR='Jadavpur University', CU_COMMON='CU Chemical Technology Common', CU_REG='2019–20', JU_REG='Supplied syllabus', JU_ME_REG='2025';
 export const universities=['MAKAUT',CALCUTTA,JADAVPUR];
 export const curriculumGroups=[COMMON,GROUP_A,GROUP_B,CU_COMMON];
 const a=[
@@ -23,9 +23,10 @@ const b=[
 ];
 export const programs=[...a.map(([id,label])=>({id,label,group:GROUP_A,university:'MAKAUT'})),...b.map(([id,label])=>({id,label,group:GROUP_B,university:'MAKAUT'})),
  ...['Chemical Technology','Chemical Technology (Ceramic Engineering)','Chemical Technology (Oil Technology)','Chemical Technology (Petrochemicals & Petroleum Refinery)','Chemical Technology (Pharmaceutical & Fine Chemicals)'].map(id=>({id,label:id,group:CU_COMMON,university:CALCUTTA})),
- {id:'Construction Engineering',label:'Construction Engineering',university:JADAVPUR}].sort((a,b)=>a.label.localeCompare(b.label));
+ {id:'Construction Engineering',label:'Construction Engineering',university:JADAVPUR},
+ {id:'Mechanical Engineering',label:'Mechanical Engineering',university:JADAVPUR,regulation:JU_ME_REG}].sort((a,b)=>a.label.localeCompare(b.label));
 export const programFor=id=>programs.find(p=>p.id===id);
-export const regulationFor=university=>university===CALCUTTA?CU_REG:university===JADAVPUR?JU_REG:REGULATION;
+export const regulationFor=(university,stream)=>university===CALCUTTA?CU_REG:university===JADAVPUR?(programFor(stream)?.regulation||JU_REG):REGULATION;
 export const programIds=programs.map(p=>p.id);
 export const catalogStream=(value,stream,university,regulation,semester)=>{
   const p=programFor(stream);
