@@ -1,23 +1,25 @@
 import {avatarHTML,roleBadge} from './community.js';
 import {navIcon} from './icons.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const btn=(label,action,cls='')=>'<button type="button" class="btn '+cls+'" data-action="network:'+esc(action)+'">'+esc(label)+'</button>';
+const btn=(label,action,cls='',attrs='')=>'<button type="button" class="btn '+cls+'" data-action="network:'+esc(action)+'" '+attrs+'>'+esc(label)+'</button>';
 const empty=t=>'<div class="empty">'+esc(t)+'</div>';
 const stamp=v=>esc(new Date(v).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}));
 const hostlink=v=>{try{const u=new URL(v);if(u.protocol==='https:'&&!u.username&&!u.password)return '<a target="_blank" rel="noopener noreferrer nofollow" href="'+esc(u.href)+'">'+esc(u.hostname)+' ↗</a>';}catch{}return '';};
-export function createNetwork({api,render,toast,navigate,ownProfile,canPublish,openFeed,confirmAction=window.confirm.bind(window)}){
+export function createNetwork({relationshipPending=new Map(),api,render,toast,navigate,ownProfile,canPublish,openFeed,confirmAction=window.confirm.bind(window)}){
  let inboxTab='friends',friendQuery='';
+ const pendingRelationships=relationshipPending,pendingMessages=new Map(),failedDrafts=new Map();
  let screen='people',studentId='',kind='followers',q='',items=[],next=null,profile=null,activity=[],posts=[],loading=false,error='',serial=0,draft='',timer=null,active=false,privacy=null;
  const request=(path,method='GET',body)=>api('/api/community/social/'+path,method,body);
  const query=(path,params)=>path+'?'+new URLSearchParams(params);
  const ownId=()=>ownProfile().studentId;
  const permitted=()=>canPublish();
  const pause=()=>{active=false;serial++;clearTimeout(timer);};
- const schedule=()=>{clearTimeout(timer);if(active&&screen==='chat')timer=window.setTimeout(()=>{if(document.visibilityState!=='hidden')load(false,true);else schedule();},15000);};
- const start=(view,id='',type='followers',navigatePage=true)=>{pause();active=true;if(view==='inbox'&&screen!=='chat'){inboxTab='friends';friendQuery='';}screen=view;studentId=id;kind=type;items=[];next=null;profile=null;activity=[];posts=[];error='';draft='';privacy=null;if(navigatePage)navigate(view==='privacy'?'privacy':['inbox','chat'].includes(view)?'messages':'people');return load();};
+ const schedule=()=>{clearTimeout(timer);if(active&&screen==='chat'&&!pendingMessages.has(studentId))timer=window.setTimeout(()=>{if(document.visibilityState!=='hidden')load(false,true);else schedule();},15000);};
+ const start=(view,id='',type='followers',navigatePage=true)=>{pause();active=true;if(view==='inbox'&&screen!=='chat'){inboxTab='friends';friendQuery='';}screen=view;studentId=id;kind=type;items=[];next=null;profile=null;activity=[];posts=[];error='';draft=view==='chat'?(failedDrafts.get(id)||''):'';privacy=null;if(navigatePage)navigate(view==='privacy'?'privacy':['inbox','chat'].includes(view)?'messages':'people');return load();};
  function enter(page){return start(page==='messages'?'inbox':page==='privacy'?'privacy':'people','', 'followers',false);}
  async function load(append=false,quiet=false){
   if(!active)return;
+  if(screen==='chat'&&pendingMessages.has(studentId)&&!pendingMessages.get(studentId).confirmed)return;
   const token=++serial,offset=append?next||0:0;if(!quiet){loading=true;error='';render();}
   try{
    let result,detail;
@@ -37,7 +39,7 @@ export function createNetwork({api,render,toast,navigate,ownProfile,canPublish,o
    }
    if(screen==='privacy'){detail=await request('privacy');if(token!==serial)return;privacy=detail;}
    if(token!==serial)return;
-   if(result){const incoming=result.items||[],old=items;if(append)items=[...new Map([...items,...incoming].map(x=>[x.id||x.student_id,x])).values()];else if(quiet&&screen==='chat'){
+   if(result){if(screen==='chat'&&pendingMessages.get(studentId)?.confirmed)pendingMessages.delete(studentId);const incoming=result.items||[],old=items;if(append)items=[...new Map([...items,...incoming].map(x=>[x.id||x.student_id,x])).values()];else if(quiet&&screen==='chat'){
       const ids=new Set(incoming.map(x=>x.id)),oldest=incoming[incoming.length-1]?.created_at;
       items=[...incoming,...old.filter(x=>!ids.has(x.id)&&oldest&&x.created_at<oldest&&Date.parse(x.expires_at)>Date.now())];if(old.length<=50)next=result.next;
     }else items=incoming;
@@ -45,11 +47,16 @@ export function createNetwork({api,render,toast,navigate,ownProfile,canPublish,o
     if(quiet&&JSON.stringify(old)!==JSON.stringify(items))render();
    }
    if(quiet&&error){error='';render();}
-  }catch(e){if(token===serial){error=e.message;if(screen==='chat'||screen==='profile'||screen==='connections'){items=[];profile=null;posts=[];activity=[];}if(screen==='chat'&&[403,404].includes(e.status))active=false;render();}}
+   return true;
+  }catch(e){if(token===serial){error=e.message;if(screen==='chat'||screen==='profile'||screen==='connections'){items=[];profile=null;posts=[];activity=[];}if(screen==='chat'&&[403,404].includes(e.status))active=false;render();}return false;}
   finally{if(token===serial){loading=false;if(!quiet)render();schedule();}}
  }
  const person=(p,extra='')=>'<div class="item student-row"><button class="student-identity grow" data-action="network:profile:'+esc(p.student_id)+'">'+avatarHTML(p.display_name,p.avatar_key,p.google_avatar_url)+'<span class="grow"><b>'+esc(p.display_name)+'</b> '+roleBadge(p.role)+'<span class="small muted student-handle">@'+esc(p.username)+(p.private_account?' · Private':'')+'</span></span></button><div class="student-actions">'+extra+'</div></div>';
- const followButton=p=>p.student_id===ownId()||!permitted()?'':btn(p.follow_status==='accepted'?'Following':p.follow_status==='pending'?'Requested':'Follow','rel:'+p.student_id+':'+(p.follow_status==='none'?'follow':'unfollow'),p.follow_status==='none'?'primary':'');
+ const followButton=p=>{
+  if(p.student_id===ownId()||!permitted())return '';
+  const pending=pendingRelationships.get(p.student_id),label=pending==='follow'?(p.private_account?'Requesting…':'Following…'):pending==='unfollow'?'Unfollowing…':p.follow_status==='accepted'?'Following':p.follow_status==='pending'?'Requested':'Follow';
+  return btn(label,'rel:'+p.student_id+':'+(p.follow_status==='none'?'follow':'unfollow'),p.follow_status==='none'?'primary':'',pending?'disabled aria-busy="true"':'');
+ };
  const messageButton=p=>p.can_message&&permitted()?btn('Message','chat:'+p.student_id):'';
  const header=(title,description,actions='')=>'<header class="network-header"><div><h1>'+esc(title)+'</h1><p>'+esc(description)+'</p></div><div class="student-actions">'+actions+'</div></header>';
  function page(){
@@ -73,7 +80,10 @@ export function createNetwork({api,render,toast,navigate,ownProfile,canPublish,o
    const rows=friends?items.map(p=>person(p,p.can_message&&permitted()?btn('Message','chat:'+p.student_id,'primary'):'<span class="small muted">Messaging unavailable</span>')).join(''):items.map(p=>'<button class="item inbox-row" data-action="network:chat:'+esc(p.student_id)+'">'+avatarHTML(p.display_name,p.avatar_key,p.google_avatar_url)+'<span class="grow"><b>'+esc(p.display_name)+'</b><span class="small muted inbox-preview">'+esc(p.body)+'</span></span><span class="small muted">'+stamp(p.created_at)+'</span></button>').join('');
    return wrap(header('Messages','Chat with students you follow who follow you back.',btn('Find students','people'))+tabs+'<p class="small muted dm-note">Messages expire after seven days. They are not end-to-end encrypted; recipients can still save them.</p>'+search+'<div class="sectionhead"><h2>'+(friends?'Your friends':'Recent chats')+'</h2>'+btn('Refresh','refresh','ghost')+'</div><div class="list dm-list">'+rows+(!items.length&&!loading?empty(friends?(friendQuery?'No matching friends.':'No mutual friends yet. Follow students and ask them to follow you back.'):'No active conversations. Choose a friend to start a chat.'):'')+'</div>'+more+(!friends&&!items.length&&!loading?btn('View friends','inbox-tab:friends','primary'):''));
   }
-  if(screen==='chat')return wrap(header(profile?'@'+profile.username:'Conversation','Messages expire seven days after sending.',btn('Inbox','inbox','ghost')+(profile?btn('Profile','profile:'+studentId):'')+btn('Refresh','refresh','ghost'))+(next!==null&&!loading?btn('Older messages','more'):'')+'<div class="message-list">'+items.filter(m=>Date.parse(m.expires_at)>Date.now()).slice().reverse().map(m=>'<div class="message-bubble '+(m.own?'mine':'theirs')+'"><p>'+esc(m.body)+'</p><time datetime="'+esc(m.created_at)+'">'+stamp(m.created_at)+'</time></div>').join('')+(!items.length&&!loading&&!error?empty('Start the conversation.'): '')+'</div>'+(profile?.can_message&&permitted()&&!error?'<form class="message-composer" data-form="network:message"><textarea name="body" aria-label="Message" placeholder="Write a message…" maxlength="2000" required rows="2">'+esc(draft)+'</textarea><button class="btn primary" type="submit">Send</button></form>':''));
+  if(screen==='chat'){
+   const sending=pendingMessages.get(studentId);
+   return wrap(header(profile?'@'+profile.username:'Conversation','Messages expire seven days after sending.',btn('Inbox','inbox','ghost')+(profile?btn('Profile','profile:'+studentId):'')+btn('Refresh','refresh','ghost'))+(next!==null&&!loading?btn('Older messages','more'):'')+'<div class="message-list">'+items.filter(m=>Date.parse(m.expires_at)>Date.now()).slice().reverse().map(m=>'<div class="message-bubble '+(m.own?'mine':'theirs')+'"><p>'+esc(m.body)+'</p><time datetime="'+esc(m.created_at)+'">'+stamp(m.created_at)+'</time></div>').join('')+(sending?'<div class="message-bubble mine optimistic-pending" role="status"><p>'+esc(sending.body)+'</p><span class="small muted">'+(sending.confirmed?'Sent · refreshing…':'Sending…')+'</span></div>':'')+(!items.length&&!loading&&!error&&!sending?empty('Start the conversation.'): '')+'</div>'+(profile?.can_message&&permitted()&&!error?'<form class="message-composer" data-form="network:message"><textarea name="body" aria-label="Message" placeholder="Write a message…" maxlength="2000" required rows="2" '+(sending?'disabled':'')+'>'+esc(draft)+'</textarea><button class="btn primary" type="submit" '+(sending?'disabled aria-busy="true"':'')+'>'+(sending?'Sending…':'Send')+'</button></form>':''));
+  }
   return wrap(header('Find students','Search by custom username or display name.',btn('Requests','requests')+(ownId()?btn('My profile','profile:'+ownId()):'')+btn('Messages','inbox'))+'<form class="discussion-search" data-form="network:search"><input name="q" value="'+esc(q)+'" maxlength="80" placeholder="Search @username" aria-label="Search students"><button class="btn primary" type="submit">Search</button></form><div class="list student-list">'+items.map(p=>person(p,followButton(p)+messageButton(p))).join('')+(!items.length&&!loading?empty('No students found.'): '')+'</div>'+more);
  }
  async function action(value){
@@ -87,6 +97,13 @@ export function createNetwork({api,render,toast,navigate,ownProfile,canPublish,o
    if(op==='more')return load(true);
    if(op==='rel'&&permitted()){
     if(['block','remove-follower','unfollow'].includes(sub)&&!confirmAction(sub==='block'?'Block this student? Both follows will be removed and messages will be inaccessible.':sub==='remove-follower'?'Remove this follower?':'Unfollow or cancel this request?'))return;
+    if(pendingRelationships.has(id))return;
+    if(sub==='follow'||sub==='unfollow'){
+     pendingRelationships.set(id,sub);render();
+     try{await request('relationship','POST',{studentId:id,operation:sub});toast('Connection updated');await load();}
+     finally{pendingRelationships.delete(id);render();}
+     return;
+    }
     await request('relationship','POST',{studentId:id,operation:sub});toast(sub==='block'?'Student blocked':'Connection updated');
     if(screen==='profile'&&sub==='block')return start('people');
     await load();
@@ -99,9 +116,29 @@ export function createNetwork({api,render,toast,navigate,ownProfile,canPublish,o
    if(action==='friend-search'){friendQuery=String(v.get('q')||'');items=[];next=null;return await load();}
    if(action==='search'){q=String(v.get('q')||'');return await load();}
    if(action==='privacy'){const p=await request('privacy','PUT',{privateAccount:v.has('privateAccount'),shareActivity:v.has('shareActivity'),allowMessages:v.has('allowMessages')});privacy=p;ownProfile().privacy={privateAccount:p.private_account,shareActivity:p.share_activity,allowMessages:p.allow_messages};render();toast('Privacy settings saved');}
-   if(action==='message'&&permitted()){await request('messages','POST',{studentId,body:String(v.get('body')||'')});draft='';inboxTab='chats';await load();}
+   if(action==='message'&&permitted()){
+    const recipient=studentId,body=String(v.get('body')||'').trim();
+    if(screen!=='chat'||!profile?.can_message||!body||pendingMessages.has(recipient))return;
+    const pending={body,confirmed:false};pendingMessages.set(recipient,pending);
+    draft='';failedDrafts.delete(recipient);clearTimeout(timer);serial++;loading=false;render();
+    try{
+     await request('messages','POST',{studentId:recipient,body});
+     pending.confirmed=true;inboxTab='chats';
+     if(active&&screen==='chat'&&studentId===recipient){
+      const refreshed=await load();
+      if(!refreshed)toast('Message sent. Refresh to view it.');
+     }
+    }catch(e){
+     failedDrafts.set(recipient,body);
+     if(active&&screen==='chat'&&studentId===recipient)draft=body;
+     throw e;
+    }finally{
+     if(pendingMessages.get(recipient)===pending)pendingMessages.delete(recipient);
+     if(active&&screen==='chat'&&studentId===recipient){if(!pending.confirmed&&!profile)await load();render();schedule();}
+    }
+   }
   }catch(e){toast(e.message);}finally{if(button)button.disabled=false;}
  }
- const input=el=>{if(el.closest('[data-form="network:message"]'))draft=el.value;};
+ const input=el=>{if(el.closest('[data-form="network:message"]')){draft=el.value;if(failedDrafts.has(studentId))failedDrafts.set(studentId,draft);}};
  return {enter,pause,page,action,submit,input,searchPeople(value){q=value;return start('people');}};
 }

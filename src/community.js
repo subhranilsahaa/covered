@@ -10,8 +10,12 @@ const relative=v=>{const d=Math.max(0,Date.now()-new Date(v).getTime()),m=Math.f
 const link=url=>{try{const u=new URL(url);if(u.protocol==='https:'&&!u.username&&!u.password)return '<a class="postlink" target="_blank" rel="noopener noreferrer nofollow" href="'+esc(u.href)+'"><span class="link-icon">↗</span><span class="grow"><strong>'+esc(u.hostname)+'</strong><small>'+esc(u.pathname.slice(0,100))+'</small></span><span>↗</span></a>';}catch{}return '';};
 const scopes=[['all','Everyone'],['programme','My programme'],['college','My college'],['following','Following']];
 const sorts=[['hot','Active'],['new','Newest'],['top','Top voted']];
-export function createCommunity({api,render,toast,modal,close,confirmAction=window.confirm.bind(window),isMaster=()=>false,canPublish=()=>true}){
+export function createCommunity({relationshipPending=new Map(),api,render,toast,modal,close,confirmAction=window.confirm.bind(window),isMaster=()=>false,canPublish=()=>true}){
   let authorId='',authorName='',specificPost='',posts=[],next=null,scope='all',category='all',sort='hot',q='',loading=false,error='',thread=null,comments=[],commentNext=null,blocks=[],view='feed',reports=[],ranking=[],moderationEnabled=false,feedSerial=0,threadSerial=0,commentLoading=false;
+  const pendingVotes=new Map(),pendingFollows=relationshipPending,pendingComments=new Map(),commentDrafts=new Map();
+  const voteOf=p=>Number(p.my_vote??(p.reacted?1:0));
+  const withVote=(p,v)=>({...p,my_vote:v,reacted:v===1,score:Number(p.score??p.reactions??0)+v-voteOf(p)});
+  const authorKey=p=>p.student_id||p.username;
   const merge=(old,more)=>[...new Map([...old,...more].map(x=>[x.id,x])).values()];
   async function load(append=false){
     const serial=++feedSerial;loading=true;error='';render();
@@ -26,17 +30,19 @@ export function createCommunity({api,render,toast,modal,close,confirmAction=wind
   }
   async function loadThread(post,append=false){
     const serial=++threadSerial;thread=post;commentLoading=true;render();
-    try{const data=await api('/api/community/comments?post='+encodeURIComponent(post)+'&offset='+(append?commentNext||0:0));if(serial!==threadSerial)return;comments=append?merge(comments,data.comments):data.comments;commentNext=data.next;}
+    try{const data=await api('/api/community/comments?post='+encodeURIComponent(post)+'&offset='+(append?commentNext||0:0));if(serial!==threadSerial)return;comments=append?merge(comments,data.comments):data.comments;commentNext=data.next;const pending=pendingComments.get(post);if(pending?.confirmed)pending.refreshed=true;}
     catch(e){if(serial===threadSerial){toast(e.message);thread=null;}}finally{if(serial===threadSerial){commentLoading=false;render();}}
   }
   function composer(){
     return '<form class="form discussion-form" data-form="community:post"><label>Discussion topic<select name="category" required>'+discussionTopics.filter(t=>t.id!=='milestones').map(t=>'<option value="'+esc(t.id)+'" '+(category===t.id?'selected':'')+'>'+esc(t.label)+'</option>').join('')+'</select></label><label>Title<input name="title" maxlength="120" required placeholder="Summarise your question or idea"></label><label>Post<textarea name="body" maxlength="2000" rows="5" required placeholder="Add context, ask a question, or share something useful."></textarea></label><label>Resource link (optional)<input name="url" type="url" maxlength="2048" placeholder="https://…"></label><span class="small muted">Text and HTTPS links only · No files or media</span><button type="submit" class="btn primary">Publish discussion</button></form>';
   }
   function commentForm(post,parent=null){
-    return '<form class="form discussion-reply" data-form="community:comment:'+esc(post)+(parent?':'+esc(parent):'')+'"><label>'+ (parent?'Your reply':'Join the discussion')+'<textarea name="body" maxlength="1000" required rows="3" placeholder="Write a thoughtful reply…"></textarea></label><button class="btn primary" type="submit">'+(parent?'Reply':'Comment')+'</button></form>';
+    const formKey='community:comment:'+post+(parent?':'+parent:''),pending=pendingComments.has(post);
+    return '<form class="form discussion-reply" data-form="'+esc(formKey)+'"><label>'+ (parent?'Your reply':'Join the discussion')+'<textarea name="body" maxlength="1000" required rows="3" placeholder="Write a thoughtful reply…" '+(pending?'disabled':'')+'>'+esc(commentDrafts.get(formKey)||'')+'</textarea></label><button class="btn primary" type="submit" '+(pending?'disabled aria-busy="true"':'')+'>'+(pending?'Sending…':parent?'Reply':'Comment')+'</button></form>';
   }
   function commentArea(p){
     if(thread!==p.id)return '';
+    const pending=pendingComments.get(p.id);
     const byId=new Map(comments.map(c=>[c.id,c])),children=new Map(),roots=[];
     for(const c of comments){if(c.parent_id&&byId.has(c.parent_id)){if(!children.has(c.parent_id))children.set(c.parent_id,[]);children.get(c.parent_id).push(c);}else roots.push(c);}
     const draw=(c,depth=0)=>'<div class="thread-comment">'+
@@ -48,19 +54,22 @@ export function createCommunity({api,render,toast,modal,close,confirmAction=wind
     return '<section class="discussion-thread"><div class="row between"><h3>Discussion</h3>'+btn('Close','community:thread:'+p.id,'ghost')+'</div>'+
       (canPublish()?commentForm(p.id):'')+
       (commentLoading?'<div class="small muted">Loading replies…</div>':'')+
-      (roots.length?roots.map(c=>draw(c)).join(''):!commentLoading?'<div class="small muted thread-empty">No replies yet.</div>':'')+
+      (roots.length?roots.map(c=>draw(c)).join(''):!commentLoading&&!pending?'<div class="small muted thread-empty">No replies yet.</div>':'')+
+      (pending&&!pending.refreshed?'<div class="thread-comment optimistic-pending" role="status"><div class="small muted">'+(pending.confirmed?'Published · refreshing…':'Sending '+(pending.parent?'reply':'comment')+'…')+'</div><p class="post-body">'+esc(pending.body)+'</p></div>':'')+
       (commentNext!==null?btn('More replies','community:more-comments:'+p.id):'')+'</section>';
   }
   function postCard(p){
-    const myVote=Number(p.my_vote??(p.reacted?1:0)),score=Number(p.score??p.reactions??0),cat=p.category||'general';
-    const disabled=!canPublish()?'disabled':'';
+    const pendingVote=pendingVotes.get(p.id)?.desired,pendingFollow=pendingFollows.get(authorKey(p)),pendingComment=pendingComments.get(p.id);
+    if(pendingVote!==undefined)p=withVote(p,pendingVote);
+    const myVote=voteOf(p),score=Number(p.score??p.reactions??0),cat=p.category||'general';
+    const disabled=(!canPublish()?'disabled ':'')+(pendingVote!==undefined?'aria-busy="true"':'');
     const voteButton=(v,icon,label)=>'<button type="button" class="vote-button '+(myVote===v?(v===1?'voted-up':'voted-down'):'')+'" data-action="community:vote:'+esc(p.id)+':'+v+'" aria-label="'+label+'" aria-pressed="'+(myVote===v)+'" '+disabled+'>'+icon+'</button>';
     return '<article class="discussion-card"><div class="discussion-main"><div class="vote-rail">'+voteButton(1,'↑','Upvote')+'<strong aria-label="Post score">'+esc(Number.isFinite(score)?score:0)+'</strong>'+voteButton(-1,'↓','Downvote')+'</div><div class="discussion-body">'+
       '<div class="discussion-meta"><span class="discussion-topic topic-'+esc(cat)+'">'+esc(topicLabel(cat))+'</span><span class="small muted">'+relative(p.created_at)+'</span></div>'+
       '<h2>'+esc(p.title||'Discussion')+'</h2><div class="discussion-author">'+avatarHTML(p.display_name,p.avatar_key,p.google_avatar_url)+'<span><button class="author-link" data-action="network:profile:'+esc(p.student_id||'')+'"><b>'+esc(p.display_name)+'</b></button> '+roleBadge(p.role)+'<span class="small muted"> @'+esc(p.username)+(p.stream?' · '+esc(p.stream):'')+'</span></span></div>'+
       '<p class="post-body">'+esc(p.body)+'</p>'+link(p.external_url)+
-      '<div class="discussion-actions">'+btn('◉ '+Number(p.comments||0)+' comments','community:thread:'+p.id,thread===p.id?'primary':'ghost')+
-      (canPublish()?(p.own?btn('Remove','community:remove:'+p.id,'ghost danger'):btn(p.follow_status==='pending'?'Requested':p.following?'Following':'Follow','community:follow:'+(p.student_id||p.username)+':'+(p.following||p.follow_status==='pending'?'0':'1'),'ghost')+btn('Report','community:report:'+p.id,'ghost')+btn('Block','community:block:'+(p.student_id||p.username),'ghost')):'')+
+      '<div class="discussion-actions">'+btn('◉ '+Math.max(Number(p.comments||0),pendingComment?pendingComment.count+1:0)+' comments','community:thread:'+p.id,thread===p.id?'primary':'ghost')+
+      (canPublish()?(p.own?btn('Remove','community:remove:'+p.id,'ghost danger'):btn(pendingFollow!==undefined?(pendingFollow==='follow'?'Following…':'Unfollowing…'):p.follow_status==='pending'?'Requested':p.following?'Following':'Follow','community:follow:'+authorKey(p)+':'+(p.following||p.follow_status==='pending'?'0':'1'),'ghost',pendingFollow!==undefined?'disabled aria-busy="true"':'')+btn('Report','community:report:'+p.id,'ghost')+btn('Block','community:block:'+(p.student_id||p.username),'ghost')):'')+
       '</div></div></div>'+commentArea(p)+'</article>';
   }
   function page(){
@@ -99,12 +108,50 @@ export function createCommunity({api,render,toast,modal,close,confirmAction=wind
       if(kind==='moderate'){if(!confirmAction('Apply this moderation decision?'))return;await post('moderation',{id,decision:value});return moderationLoad();}
       if(!canPublish())return;
       if(kind==='compose')return modal('Start a discussion',composer());
-      if(kind==='reply')return modal('Reply to comment',commentForm(id,value));
+      if(kind==='reply'){if(pendingComments.has(id))return toast('Please wait for the current reply.');return modal('Reply to comment',commentForm(id,value));}
       if(kind==='report'||kind==='report-comment')return modal('Report content','<form class="form" data-form="community:report:'+esc(id)+(value?':'+esc(value):'')+'"><label>Reason<textarea name="reason" required maxlength="500"></textarea></label><button class="btn primary" type="submit">Submit report</button></form>');
-      if(kind==='follow'){if(/^student_[0-9a-f]{16}$/.test(id))await post('social/relationship',{studentId:id,operation:value==='1'?'follow':'unfollow'});else await post('follow',{username:id,active:value==='1'});}
-      else if(kind==='vote'){const p=posts.find(x=>x.id===id);if(!p)return;const vote=Number(value),current=Number(p.my_vote??(p.reacted?1:0));await post('vote',{postId:id,vote:current===vote?0:vote});}
+      if(kind==='follow'){
+        if(pendingFollows.has(id))return;
+        const following=value==='1';pendingFollows.set(id,following?'follow':'unfollow');render();
+        try{
+          if(/^student_[0-9a-f]{16}$/.test(id))await post('social/relationship',{studentId:id,operation:following?'follow':'unfollow'});else await post('follow',{username:id,active:following});
+          // The server decides accepted vs requested; do not guess privacy.
+          await load();
+        }finally{pendingFollows.delete(id);render();}
+        return;
+      }
+      else if(kind==='vote'){
+        const p=posts.find(x=>x.id===id);if(!p)return;
+        const vote=Number(value);if(![-1,1].includes(vote))return;
+        const existing=pendingVotes.get(id),current=existing?.desired??voteOf(p),target=current===vote?0:vote;
+        if(existing){existing.desired=target;existing.version++;render();return;}
+        const op={desired:target,confirmed:voteOf(p),version:1,processed:0};
+        pendingVotes.set(id,op);render();
+        try{
+          while(true){
+            while(op.desired!==op.confirmed){
+              const sent=op.desired,sentVersion=op.version;op.processed=sentVersion;
+              try{
+                await post('vote',{postId:id,vote:sent});op.confirmed=sent;
+                posts=posts.map(x=>x.id===id?withVote(x,sent):x);
+              }catch(e){
+                if(op.version===sentVersion)op.desired=op.confirmed;
+                toast(e.message+' — vote not confirmed');render();
+                // If the user tapped again during the write, the newer
+                // intent is handled after revalidation, not as a retry.
+                break;
+              }
+            }
+            await load();
+            const server=posts.find(x=>x.id===id);
+            if(server)op.confirmed=voteOf(server);
+            if(op.version===op.processed||op.desired===op.confirmed){op.desired=op.confirmed;break;}
+          }
+        }finally{pendingVotes.delete(id);render();}
+        return;
+      }
       else if(kind==='react')await post('reaction',{postId:id,active:value==='1'});
-      else if(kind==='block'||kind==='unblock'){if(kind==='block'&&!confirmAction('Block this account? You will no longer see each other’s discussion posts.'))return;if(/^student_[0-9a-f]{16}$/.test(id))await post('social/relationship',{studentId:id,operation:kind});else await post('block',{username:id,active:kind==='block'});resetThread();}
+      else if(kind==='block'||kind==='unblock'){if(pendingFollows.has(id))return toast('Please wait for the current connection update.');if(kind==='block'&&!confirmAction('Block this account? You will no longer see each other’s discussion posts.'))return;if(/^student_[0-9a-f]{16}$/.test(id))await post('social/relationship',{studentId:id,operation:kind});else await post('block',{username:id,active:kind==='block'});resetThread();}
       else if(kind==='remove'||kind==='remove-comment'){if(!confirmAction('Remove this content?'))return;await post('remove',{postId:id,commentId:value||null});if(kind==='remove-comment')await loadThread(id);else resetThread();}
       else if(kind==='milestone'){if(!confirmAction('Share this milestone to student discussions?'))return;await post('milestone',{topicId:id});toast('Milestone shared');return;}
       else return;
@@ -117,12 +164,29 @@ export function createCommunity({api,render,toast,modal,close,confirmAction=wind
       if(kind==='search'){q=v.q||'';resetThread();await load();return;}
       if(!canPublish())return;
       if(kind==='post'){await post('post',{title:v.title,category:v.category,body:v.body,url:v.url});close();scope='all';category=v.category;sort='new';q='';resetThread();await load();toast('Discussion published');return;}
-      if(kind==='comment'){await post('comment',{postId:id,parentId:value||null,body:v.body});if(value)close();await loadThread(id);await load();toast('Reply published');return;}
+      if(kind==='comment'){
+        if(pendingComments.has(id))return;
+        const formKey=form.dataset.form,body=String(v.body||'').trim();if(!body)return;
+        const pending={body,parent:value||null,count:Number(posts.find(x=>x.id===id)?.comments||0),confirmed:false};
+        pendingComments.set(id,pending);commentDrafts.delete(formKey);if(button)button.textContent='Sending…';render();
+        try{
+          await post('comment',{postId:id,parentId:value||null,body});
+          pending.confirmed=true;commentDrafts.delete(formKey);
+          if(value&&form.isConnected)close();
+          if(thread===id)await loadThread(id);
+          await load();toast('Reply published');
+        }catch(e){
+          commentDrafts.set(formKey,body);if(form.isConnected&&button)button.textContent=value?'Reply':'Comment';
+          throw e;
+        }finally{pendingComments.delete(id);render();}
+        return;
+      }
       if(kind==='report'){await post('report',{postId:id,commentId:value||null,reason:v.reason});close();toast('Report submitted');return;}
     }catch(e){toast(e.message);}finally{if(button)button.disabled=false;}
   }
   function showAuthor(id,name){specificPost='';authorId=id;authorName=name;view='feed';scope='all';category='all';q='';sort='new';resetThread();posts=[];return load();}
   function resetAuthor(){specificPost='';authorId='';authorName='';view='feed';posts=[];resetThread();return load();}
   async function showPost(id){specificPost=id;authorId='';authorName='';view='feed';scope='all';category='all';q='';sort='new';resetThread();posts=[];await load();if(posts.some(p=>p.id===id))await loadThread(id);}
-  return {page,load,showAuthor,showPost,resetAuthor,action,submit,setSort,moderationPage,moderationLoad,rankingPage,rankingLoad};
+  const input=el=>{const form=el.closest('[data-form^="community:comment:"]');if(form&&el.name==='body')commentDrafts.set(form.dataset.form,el.value);};
+  return {input,page,load,showAuthor,showPost,resetAuthor,action,submit,setSort,moderationPage,moderationLoad,rankingPage,rankingLoad};
 }
