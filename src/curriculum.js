@@ -1,7 +1,9 @@
 // MAKAUT 2026–27, Semester I. Group assignments from Part III, pages 7–8.
 export const REGULATION='2026–27';
 export const COMMON='MAKAUT Common', GROUP_A='MAKAUT Group A', GROUP_B='MAKAUT Group B';
-export const curriculumGroups=[COMMON,GROUP_A,GROUP_B];
+export const CALCUTTA='University of Calcutta', JADAVPUR='Jadavpur University', CU_COMMON='CU Chemical Technology Common', CU_REG='2019–20', JU_REG='Supplied syllabus';
+export const universities=['MAKAUT',CALCUTTA,JADAVPUR];
+export const curriculumGroups=[COMMON,GROUP_A,GROUP_B,CU_COMMON];
 const a=[
  ['CSE','Computer Science & Engineering'],['CSE (AI & ML)','Computer Science & Engineering (Artificial Intelligence and Machine Learning)'],
  ['CSBS','Computer Science and Business System'],['CSE (Data Science)','Computer Science & Engineering (Data Science)'],
@@ -19,12 +21,17 @@ const b=[
  ['Civil & Environmental Engineering','Civil & Environmental Engineering'],['Biomedical Engineering','Biomedical Engineering'],
  ['Chemical Engineering','Chemical Engineering'],['Leather Technology','Leather Technology'],['Automobile Engineering','Automobile Engineering']
 ];
-export const programs=[...a.map(([id,label])=>({id,label,group:GROUP_A})),...b.map(([id,label])=>({id,label,group:GROUP_B}))].sort((a,b)=>a.label.localeCompare(b.label));
+export const programs=[...a.map(([id,label])=>({id,label,group:GROUP_A,university:'MAKAUT'})),...b.map(([id,label])=>({id,label,group:GROUP_B,university:'MAKAUT'})),
+ ...['Chemical Technology','Chemical Technology (Ceramic Engineering)','Chemical Technology (Oil Technology)','Chemical Technology (Petrochemicals & Petroleum Refinery)','Chemical Technology (Pharmaceutical & Fine Chemicals)'].map(id=>({id,label:id,group:CU_COMMON,university:CALCUTTA})),
+ {id:'Construction Engineering',label:'Construction Engineering',university:JADAVPUR}].sort((a,b)=>a.label.localeCompare(b.label));
 export const programFor=id=>programs.find(p=>p.id===id);
+export const regulationFor=university=>university===CALCUTTA?CU_REG:university===JADAVPUR?JU_REG:REGULATION;
 export const programIds=programs.map(p=>p.id);
 export const catalogStream=(value,stream,university,regulation,semester)=>{
-  if(value===stream)return true;
   const p=programFor(stream);
+  if(p&&p.university!==university)return false;
+  if(value===stream)return true;
+  if(university===CALCUTTA&&regulation===CU_REG&&p?.group===CU_COMMON)return value===CU_COMMON;
   return university==='MAKAUT'&&regulation===REGULATION&&semester===1&&!!p&&(value===COMMON||value===p.group);
 };
 export const isGroup=id=>curriculumGroups.includes(id);

@@ -18,8 +18,10 @@ export function createHandler({connect=database,auth=authService}={}){
   return async function handle(request,env){
     let cookies=[];
     try{
-      const url=new URL(request.url),origin=env.APP_ORIGIN;
-      requireThat(origin&&url.origin===origin,403,'Incorrect deployment origin');
+      const url=new URL(request.url),origin=url.origin;
+      // Retain the Pages fallback and scope CSRF and auth callbacks to the incoming host.
+      const custom=env.BACKROW_ORIGIN==='https://backrow.site' && origin===env.BACKROW_ORIGIN;
+      requireThat(origin===env.APP_ORIGIN||custom,403,'Incorrect deployment origin');
       checkOrigin(request,origin);
       const method=request.method,path=url.pathname;
       const identity=auth(env,origin);
@@ -72,7 +74,7 @@ export function createHandler({connect=database,auth=authService}={}){
       if(e?.code==='22023')return json({error:'Invalid moderation operation'},400,headers);
       if(e?.code==='23514'||e?.code==='23503'||e?.code==='22P02')return json({error:'Invalid or unavailable record'},400,headers);
       // Do not log request bodies, credentials, identity, or raw SQL errors.
-      console.error('Covered API request failed',e?.code||e?.name||'Error');
+      console.error('Backrow API request failed',e?.code||e?.name||'Error');
       return json({error:'Service temporarily unavailable'},503,headers);
     }
   };

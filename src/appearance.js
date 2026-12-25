@@ -5,7 +5,7 @@ export const displayModes=[
  {id:'amoled',label:'AMOLED Black',bg:'#000000',panel:'#0b0b0d',ink:'#fafafa'}
 ];
 export const colourThemes=[
- {id:'covered',label:'Covered',color:'#ff765d'},
+ {id:'covered',label:'Backrow',color:'#ff765d'},
  {id:'ocean',label:'Ocean',color:'#5da9ff'},
  {id:'emerald',label:'Emerald',color:'#4ed8a3'},
  {id:'violet',label:'Violet',color:'#b39aff'},

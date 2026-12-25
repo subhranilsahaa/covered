@@ -23,6 +23,9 @@ test('production UI gates sign-in, uses scoped API and renders escaped community
   };
   try{
     await import('../src/app.js?unauthenticated');await wait(()=>document.querySelector('#google-login'));
+    assert.equal(document.querySelector(".auth-card h1").textContent,"More than just classes.");
+    assert.match(document.querySelector(".auth-card .brand").textContent,/backrow/i);
+    assert.ok(document.querySelector(".auth-card .mark svg"));
     assert.equal(document.querySelector('.shell'),null);assert.ok(document.querySelector('#key-create'));assert.ok(document.querySelector('#key-login'));
     signedIn=true;
     // Fresh document simulates reloading after OAuth.
@@ -184,5 +187,36 @@ test('appearance picker previews modes and syncs personal colour without changin
   document.querySelector('[data-appearance-mode="light"]').click();assert.ok(document.body.classList.contains('light'));assert.ok(!document.body.classList.contains('amoled'));
   document.querySelector('[data-action="close"]').click();await new Promise(r=>setTimeout(r,350));
   assert.equal(calls.at(-1).settings.theme,'light');
+ }finally{await window.happyDOM.close();}
+});
+
+test('university programme selector and optional paper controls are functional on mobile',async()=>{
+ const window=new Window({url:'https://covered.example.org',width:390,height:844});window.confirm=()=>true;
+ window.document.write('<html><head><meta name="covered-mode" content="production"></head><body><div id="app"></div><div id="toast"></div><dialog id="dialog"></dialog></body></html>');
+ Object.assign(globalThis,{window,document:window.document,location:window.location,FormData:window.FormData,confirm:()=>true});
+ const {electiveKey}=await import('../src/data.js');
+ const state=initial(),university='University of Calcutta',stream='Chemical Technology (Oil Technology)';
+ state.profile.onboarded=false;state.profile.username='student_test';state.profile.name='Test student';state.profile.university='MAKAUT';state.demo=false;
+ const sample=(id,name,optionGroup)=>({id,name,code:id,color:'#a5dcca',semester:5,stream:'CU Chemical Technology Common',university,regulation:'2019–20',status:'published',optionGroup,modules:[{id:id+'m',name:'Study topics',status:'published',topics:[{id:id+'t',name:'Topic',status:'published'}]}]});
+ const a=sample('elective-a','Safety & Hazard Analysis','CT503'),b=sample('elective-b','Project Engineering','CT503');
+ state.subjects=[sample('core','Reaction Engineering',null),a,b];
+ state.semesters=[1,2,3,4,5,6,7,8];let rev=0;const saves=[];
+ globalThis.fetch=async(url,opt={})=>{
+  if(url==='/api/state')return Response.json({state,revision:rev,catalogRevision:1,admin:false,role:'student',community:false});
+  if(url==='/api/onboarding'){const v=JSON.parse(opt.body);Object.assign(state.profile,v,{onboarded:true,semester:Number(v.semester)});Object.assign(state.settings,{university:v.university,stream:v.stream,regulation:'2019–20',semester:Number(v.semester)});return Response.json({ok:true});}
+  if(url==='/api/private'){const v=JSON.parse(opt.body);saves.push(v);Object.assign(state.settings,v.settings);return Response.json({revision:++rev});}
+  throw Error('Unexpected request '+url);
+ };
+ try{
+  await import('../src/app.js?universities');await wait(()=>document.querySelector('#onboarding-form'));
+  const f=document.querySelector('#onboarding-form'),u=f.querySelector('[name=university]'),prog=f.querySelector('[name=stream]');
+  u.value=university;u.dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert.ok([...prog.options].some(x=>x.value===stream));assert.ok(![...prog.options].some(x=>x.value==='IT'));
+  f.querySelector('[name=college]').value='University campus';prog.value=stream;f.querySelector('[name=semester]').value='5';
+  f.dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await wait(()=>document.querySelector('[data-elective]'));
+  assert.equal(document.querySelectorAll('.subject-tab').length,1);
+  const e=document.querySelector('[data-elective]');e.value=a.id;e.dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert.equal(document.querySelectorAll('.subject-tab').length,2);assert.ok(document.querySelector('[data-action="subject:elective-a"]'));assert.ok(!document.querySelector('[data-action="subject:elective-b"]'));
+  await wait(()=>saves.length>0);assert.equal(saves.at(-1).settings.electives[electiveKey(a)],a.id);
  }finally{await window.happyDOM.close();}
 });

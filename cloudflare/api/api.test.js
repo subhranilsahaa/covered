@@ -25,7 +25,7 @@ const topic=crypto.randomUUID(),hidden=crypto.randomUUID(),sid=crypto.randomUUID
 let a,b;
 test('relational application, authorization and community boundaries',async t=>{
   try{
-    for(const file of ['001_core.sql','002_application.sql','003_catalog.sql','004_onboarding_sem1.sql','005_json_login.sql','006_admin_roles.sql','007_discussion_feed.sql','008_social_profiles.sql'])await db.exec(await fs.readFile(new URL('../../neon/'+file,import.meta.url),'utf8'));
+    for(const file of (await fs.readdir(new URL('../../neon/',import.meta.url))).filter(f=>/^\d+.*\.sql$/.test(f)).sort())await db.exec(await fs.readFile(new URL('../../neon/'+file,import.meta.url),'utf8'));
     await t.test('reject unauthenticated, spoofed and cross-origin requests',async()=>{
       assert.equal((await req(null,'/api/state','GET',undefined,{'oai-authenticated-user-id':one}))[0],401);
       assert.equal((await req(one,'/api/progress','PUT',{topicId:topic,completed:true},{Origin:'https://evil.example'}))[0],403);
@@ -280,6 +280,52 @@ test('relational application, authorization and community boundaries',async t=>{
       assert.equal((await rel(two,a.studentId,'follow'))[0],200);
       assert.equal((await rel(one,b.studentId,'decline'))[0],200);
       assert.equal((await prof(two,a.studentId))[1].profile.follow_status,'none');
+    });
+    await t.test('Calcutta and Jadavpur catalogues, semester credits, specialization and electives',async()=>{
+      const get=async id=>(await req(id,'/api/state'))[1],onboard=async(id,university,stream,semester)=>{
+        await get(id);return req(id,'/api/onboarding','PUT',{name:id,username:id,college:university,university,stream,semester});
+      };
+      const cu='University of Calcutta',ju='Jadavpur University',cer='Chemical Technology (Ceramic Engineering)',oil='Chemical Technology (Oil Technology)';
+      assert.equal((await onboard('calcutta_test',cu,cer,5))[0],200);
+      assert.equal((await onboard('jadavpur_test',ju,'Construction Engineering',7))[0],200);
+      assert.equal((await onboard('wrong_uni',ju,cer,1))[0],400);
+      let c=await get('calcutta_test'),j=await get('jadavpur_test');
+      assert.equal(c.state.settings.university,cu);assert.equal(c.state.settings.regulation,'2019–20');
+      assert.equal(c.state.settings.semester,5);assert.equal(j.state.settings.semester,7);
+      assert.ok(c.state.subjects.every(s=>s.university===cu&&['CU Chemical Technology Common',cer].includes(s.stream)));
+      assert.ok(j.state.subjects.every(s=>s.university===ju));assert.equal(j.state.subjects.length,53);
+      const {subjects,electiveKey,availableSubjects}=await import('../../src/data.js');
+      const chosen=availableSubjects(c.state).filter(s=>s.optionGroup==='CT503');
+      assert.equal(chosen.length,3);assert.equal(subjects(c.state).length,7);
+      let elective=chosen[0],t1=elective.modules[0].topics[0].id,t2=chosen[1].modules[0].topics[0].id;
+      assert.equal((await req('calcutta_test','/api/progress','PUT',{topicId:t1,completed:true}))[0],400);
+      assert.equal((await req('jadavpur_test','/api/progress','PUT',{topicId:t1,completed:true}))[0],404);
+      const pref={revision:c.revision,settings:{theme:'dark',goal:5,university:cu,stream:cer,regulation:'2019–20',semester:5,electives:{[electiveKey(elective)]:elective.id}},exams:[],tasks:[],attempts:[]};
+      assert.equal((await req('calcutta_test','/api/private','PUT',pref))[0],200);
+      assert.equal((await req('calcutta_test','/api/progress','PUT',{topicId:t1,completed:true}))[0],200);
+      assert.equal((await req('calcutta_test','/api/progress','PUT',{topicId:t2,completed:true}))[0],400);
+      c=await get('calcutta_test');assert.equal(subjects(c.state).length,8);
+      assert.equal(subjects(c.state).reduce((sum,s)=>sum+s.credits,0),24);
+      assert.ok(c.state.progress[t1]);assert.equal(c.state.earned[t1],10);
+      const profile=c.state.profile;
+      assert.equal((await req('calcutta_test','/api/profile','PUT',{name:profile.name,username:profile.username,college:profile.college,university:cu,stream:oil,semester:5,avatar:profile.avatar,bio:'',public:false}))[0],200);
+      c=await get('calcutta_test');assert.ok(c.state.progress[t1]);assert.equal(c.state.earned[t1],10);
+      assert.ok(c.state.subjects.some(s=>s.stream===oil));assert.ok(!c.state.subjects.some(s=>s.stream===cer));
+      assert.equal(subjects(c.state).length,8);
+      assert.equal((await req('calcutta_test','/api/profile','PUT',{name:profile.name,username:profile.username,college:profile.college,university:ju,stream:'Construction Engineering',semester:8,avatar:profile.avatar,bio:'',public:false}))[0],200);
+      c=await get('calcutta_test');assert.equal(c.state.settings.semester,8);assert.ok(c.state.progress[t1]);assert.equal(subjects(c.state).length,1);assert.equal(subjects(c.state)[0].credits,12);
+      assert.equal((await req('calcutta_test','/api/progress','PUT',{topicId:t2,completed:true}))[0],404);
+      const counts=await query("SELECT c.university,count(DISTINCT s.id)::int AS papers,count(t.id)::int AS topics FROM covered.curricula c JOIN covered.subjects s ON s.curriculum_id=c.id JOIN covered.modules m ON m.subject_id=s.id JOIN covered.topics t ON t.module_id=m.id WHERE c.university IN ($1,$2) GROUP BY c.university ORDER BY c.university",[cu,ju]);
+      assert.deepEqual(counts.map(x=>x.papers),[53,100]);
+    });
+    await t.test('custom domain requires activation and isolates request origins',async()=>{
+      const domain='https://backrow.site', enabled={...env,BACKROW_ORIGIN:domain};
+      const state=host=>new Request(host+'/api/state');
+      assert.equal((await handler(state(domain),env)).status,403);
+      assert.equal((await handler(state(domain),enabled)).status,401);
+      assert.equal((await handler(state(origin),enabled)).status,401);
+      assert.equal((await handler(state(domain+'.example.org'),enabled)).status,403);
+      assert.equal((await handler(new Request(domain+'/api/progress',{method:'PUT',headers:{Origin:origin}}),enabled)).status,403);
     });
     await t.test('safe URL validation and server write rate limit',async()=>{
       assert.throws(()=>httpsURL('https://user:secret@example.org'));assert.throws(()=>httpsURL('data:text/html,hello'));assert.equal(httpsURL('https://example.org/'), 'https://example.org/');

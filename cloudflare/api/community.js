@@ -53,7 +53,7 @@ export async function communityRoute(db,id,path,method,request,role,readJSON){
       CROSS JOIN LATERAL (SELECT COALESCE(sum(r.vote),0)::int AS score,count(*) FILTER(WHERE r.vote=1)::int AS upvotes FROM covered.reactions r WHERE r.post_id=p.id AND ${noBlock('r.user_id')} AND ${notBanned('r.user_id')}) votes
       CROSS JOIN LATERAL (SELECT count(*)::int AS comments FROM covered.comments c WHERE c.post_id=p.id AND c.status='published' AND covered.social_visible($1,c.author_id)) replies
       WHERE ${visiblePost}
-      AND ($2='all' OR ($2='following' AND (p.author_id=$1 OR EXISTS(SELECT 1 FROM covered.follows f WHERE f.follower_id=$1 AND f.followed_id=p.author_id AND f.status='accepted'))) OR ($2='programme' AND viewer.stream=a.stream) OR ($2='college' AND length(btrim(COALESCE(viewer.college,'')))>0 AND lower(btrim(viewer.college))=lower(btrim(a.college))))
+      AND ($2='all' OR ($2='following' AND (p.author_id=$1 OR EXISTS(SELECT 1 FROM covered.follows f WHERE f.follower_id=$1 AND f.followed_id=p.author_id AND f.status='accepted'))) OR ($2='programme' AND viewer.stream=a.stream AND viewer.university=a.university) OR ($2='college' AND length(btrim(COALESCE(viewer.college,'')))>0 AND lower(btrim(viewer.college))=lower(btrim(a.college))))
       AND ($3='all' OR p.category=$3) AND ($7='' OR a.student_id=$7) AND ($8::uuid IS NULL OR p.id=$8)
       AND ($4='' OR strpos(lower(p.title),lower($4))>0 OR strpos(lower(p.body),lower($4))>0 OR strpos(lower(a.username),lower($4))>0)
       ORDER BY CASE WHEN $5='hot' THEN (1.0+votes.score+2*ln(1.0+replies.comments))/power(2.0+greatest(0,extract(epoch FROM now()-p.created_at)/3600.0),1.1) END DESC,

@@ -1,8 +1,12 @@
-# Covered
+# Backrow
 
-**Live staging website:** [covered-auy.pages.dev](https://covered-auy.pages.dev/)
+More than just classes.
 
-A social-first academic workspace for MAKAUT engineering students. Track syllabus coverage, curate study material, prepare for exams and build an academic record across semesters.
+**Live fallback website:** [covered-auy.pages.dev](https://covered-auy.pages.dev/)
+
+Custom domain: `backrow.site` (requires Cloudflare DNS/TLS validation).
+
+A social-first academic workspace for engineering students. Track syllabus coverage, curate study material, prepare for exams and build an academic record across semesters.
 
 ## Development
 
@@ -25,9 +29,12 @@ Creates the production-mode frontend in `web-dist/`. Unlike the local preview, t
 ## Accounts and curriculum
 
 - Google sign-in or a private, downloadable JSON login key. JSON keys are credentials, not backups; progress lives in Neon. Only key and session hashes are stored. Losing the only file after the session expires means there is no recovery. Never share the file.
-- First sign-in opens account setup (name, username, college, engineering programme). The programme automatically selects the MAKAUT 2026–27 Semester I curriculum using Part III's group rotation table in the supplied syllabi.
-- All 30 listed programmes, 14 distinct courses, 39 modules/exercise groups, 247 study checkpoints. Each programme sees ten applicable courses (20 credits, including one mandatory non-credit course). No unprovided semester content is fabricated.
+- First sign-in opens account setup (name, username, college, university, engineering programme, semester). The academic profile selects the matching published curriculum, independently of other universities. Existing progress is retained when a profile changes.
+- MAKAUT 2026–27: all 30 listed programmes, 14 distinct courses, 39 modules/exercise groups, 247 study checkpoints. Each programme sees ten applicable courses (20 credits, including one mandatory non-credit course). No unprovided semester content is fabricated.
 - Group A takes Physics, Physics Laboratory, Engineering Graphics and Indian Constitution; Group B takes Chemistry, Chemistry Laboratory, Workshop Practice and Indian Knowledge System. IT is Group B. The explicit semester table controls over the inconsistent foreword.
+- University of Calcutta: Chemical Technology, 2019–20, semesters 1–8; common subjects plus Ceramic Engineering, Oil Technology, Petrochemicals & Petroleum Refinery Engineering, and Pharmaceutical & Fine Chemical Technology specializations. CT503, CT603 and CT702 are elective selections.
+- Jadavpur University: Construction Engineering, semesters 1–8, as supplied in the uploaded syllabus (no explicit effective academic year shown). Letter-suffixed elective/project papers are alternative selections; the internship codes are presented as one 12-credit record.
+- Topics are extracted from the supplied course descriptions, with source modules retained where present and long unnumbered sections split into manageable blocks. References, outcomes and administrative boilerplate are excluded. Source filenames: `Chemtech-11-12-19_copy.pdf`, `Construction_New_UG_Syllabus_Modified_copy.pdf`. Rebuild seed SQL with `python scripts/import-university-syllabi.py CU.pdf JU.pdf` before first import; stable IDs must not be regenerated with different parsing rules after students have progress.
 - Google accounts are regular students by default; JSON-key accounts do not have administrative/community privileges. A single owner-verified **Master Admin** controls delegated Admin roles. No user is automatically promoted.
 
 ## Academic tools
@@ -43,7 +50,7 @@ Creates the production-mode frontend in `web-dist/`. Unlike the local preview, t
 
 Text discussions and optional HTTPS links only. The discussion feed has titled posts, seven academic topics, active/new/top-voted sorting, search, all/programme/college/following filters, reversible up/down votes and nested replies (up to four levels). Students can follow, block, report and voluntarily share database-generated study milestones. The college and programme filters use self-reported profiles, not verified private membership. Choose a predefined avatar or the Google profile image from the verified identity session. No custom image URLs, banners, media buckets, attachments or file-upload APIs. Markdown article source is displayed as safe plain text; rich formatting is a future enhancement.
 
-Student discovery uses custom unique usernames and permanent public student IDs. Private accounts require approval of follow requests; approved followers can view profile details, posts and connections. Study activity sharing is opt-in, DMs can be disabled, and both-way accepted follows are required to message. A top-right Messages shortcut opens a searchable mutual-friends list or recent chats, including friends with no prior conversation. Messages disappear after seven days (hourly scheduled database purge); they are text-only, not end-to-end encrypted, and copies/backup history may persist. Blocking removes follows and prevents either party from viewing or messaging the other. Explore Covered has outline navigation icons. Global search prioritizes student matches, then discussion results and published academic resources within the loaded workspace.
+Student discovery uses custom unique usernames and permanent public student IDs. Private accounts require approval of follow requests; approved followers can view profile details, posts and connections. Study activity sharing is opt-in, DMs can be disabled, and both-way accepted follows are required to message. A top-right Messages shortcut opens a searchable mutual-friends list or recent chats, including friends with no prior conversation. Messages disappear after seven days (hourly scheduled database purge); they are text-only, not end-to-end encrypted, and copies/backup history may persist. Blocking removes follows and prevents either party from viewing or messaging the other. Explore Backrow has outline navigation icons. Global search prioritizes student matches, then discussion results and published academic resources within the loaded workspace.
 
 New installations have community **disabled by default** until authentication, moderation and permissions are verified on staging. Master Admin can preview the discussion feed while publishing is disabled, then enable it in Admin studio → Reports.
 

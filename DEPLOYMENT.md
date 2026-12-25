@@ -1,6 +1,6 @@
-# Covered production deployment: Neon + Cloudflare
+# Backrow production deployment: Neon + Cloudflare
 
-The production backend and frontend are separate projects. Cloudflare Pages serves the UI; a Pages Function forwards same-origin `/api/*` requests through a service binding to a private Cloudflare Worker. The Worker verifies Neon Managed Better Auth sessions and queries PostgreSQL over Neon's serverless driver. No paid service or user media storage is required by the code. Check current provider quotas before launch.
+The rebrand retains the existing Covered project and database identifiers so login keys, accounts, and deployment secrets keep working. The production backend and frontend are separate projects. Cloudflare Pages serves the UI; a Pages Function forwards same-origin `/api/*` requests through a service binding to a private Cloudflare Worker. The Worker verifies Neon Managed Better Auth sessions and queries PostgreSQL over Neon's serverless driver. No paid service or user media storage is required by the code. Check current provider quotas before launch.
 
 ## 1. Create a Neon development branch
 
@@ -17,9 +17,13 @@ psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/005_json_login.sql
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/006_admin_roles.sql
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/007_discussion_feed.sql
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/008_social_profiles.sql
+psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f neon/009_multiversity.sql
+for f in neon/010_calcutta_sem*.sql neon/011_jadavpur_sem*.sql neon/012_multiversity_revision.sql; do
+  psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f "$f" || exit 1
+done
 ```
 
-If 001 was already applied, run only the unapplied migrations. The migrations are intentionally not silently repeatable. Keep migration state and backups. Migration 004 installs the uploaded MAKAUT Semester I catalogue; the old illustrative syllabus is **not** seeded as official content. The migration is non-destructive and existing profiles go through setup once; existing progress survives.
+If 001 was already applied, run only the unapplied migrations. The migrations are intentionally not silently repeatable. Keep migration state and backups. Migration 004 installs the uploaded MAKAUT Semester I catalogue; the old illustrative syllabus is **not** seeded as official content. The migration is non-destructive and existing profiles go through setup once; existing progress survives. Migrations 009–012 add the two university catalogues and elective metadata without overwriting MAKAUT or existing student progress. Test against a database branch before applying them to the live database.
 
 Create a separate minimally privileged PostgreSQL login named `covered_app` (no ownership, no admin/DDL privileges, no neon_superuser membership). Run `neon/grants.sql` as migration owner. Verify the application role cannot mutate `covered.admins` or directly write `covered.xp_events`. The API uses only this role's connection string, not the migration owner's credential. Never enable direct browser access to these tables or expose the connection string.
 
@@ -42,6 +46,8 @@ Enter each value privately in the CLI (never in GitHub or chat). `DATABASE_URL` 
 The Worker intentionally has `workers_dev = false` and no public route. Pages accesses it through a service binding. Auth uses the official framework-agnostic Neon Auth server proxy with same-origin cookies and a short, signed session cache. The Worker never accepts the old managed host's identity headers, user IDs or XP amounts as authorization.
 
 ## 3. Deploy Pages
+
+The deployment script attempts to attach the owner-requested `backrow.site` custom domain. It adds a CNAME only if the exact zone belongs to the deployment account, is active, and has no existing A/AAAA/CNAME record; it never overwrites DNS. The Pages URL remains the fallback. The custom origin is enabled only after Cloudflare reports the domain active. Add `https://backrow.site` to Neon Auth trusted domains and re-run deployment after DNS/TLS becomes active if needed.
 
 In Cloudflare Workers & Pages, create/connect the Pages project to this repo, selecting `neon-cloudflare` for staging. Set:
 
