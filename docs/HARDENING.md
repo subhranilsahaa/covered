@@ -48,3 +48,46 @@ OAuth sign-in is still required on a separate staging environment.
 - Pages deployment https://268a0810.covered-auy.pages.dev
 
 Always query active production IDs immediately before any future release.
+
+## Staged improvements and per-change rollback
+
+All changes below are isolated to `staging/production-hardening`. Revert
+individual commits in reverse dependency order (or close the draft PR without
+merging); nothing here alters production data or credentials. Do not revert a
+deployment by resetting the database.
+
+| Checklist | Staged implementation and verification | Revert commit |
+| --- | --- | --- |
+| 31 | Release guard and staging-only CI; seven synthetic release/rollback tests | e84aa6c |
+| 30 | Google proxy test with real SDK and mocked upstream, existing JSON-key and data-flow regressions retained | 8f26c13 |
+| 5 | JSON-key signup 60/hour/IP and login 180/hour/IP; PGlite verifies boundaries and shared-network behavior | 6a3fa19 |
+| 9, 16 | Google profile avatars lazy-load/async decode with reserved sizing and unchanged allowlist; DOM checks | fe7a775 |
+| 14, 18 | Accessible initial feed skeleton; no replacement of existing posts on refresh; DOM checks | f3a2c2f |
+| 27, 32 | Route/status/duration only; failures logged, 10% sample of successful requests with optional BACKROW_OBSERVABILITY=1; privacy and response-preservation tests | 65c0f1b |
+| 29 | Abort read requests after 60s (initial state after 120s); manual retry, never retry or abort writes; test for timeout and preserved error semantics | 2b1257a |
+
+Higher JSON-key limits relieve shared campus NATs but allow more attempts per
+network; monitor abuse before deploying. Existing per-account protections and
+Google auth are unchanged. Exceptionally slow reads can now report a timeout.
+No session invalidation, schema change, or data migration is included.
+
+The log sample is disabled by default. It is useful for exploratory latency
+analysis, not a complete p95 measurement: errors and sampled successes have
+different sampling probabilities. Before calling p95 monitoring complete,
+configure a privacy-safe dashboard with consistent sampling and verify on
+staging. No raw user identifiers, auth headers, tokens, or query strings are
+logged by this new instrumentation.
+
+## Remaining gates
+
+- Verify real Google login and JSON-key login/signup on separate cloud staging
+  using synthetic users; verify the release adapter and rollback on staging.
+- Enable and validate live latency monitoring only after staging approval.
+- Measure before changing caching, SQL query patterns, API pagination, or
+  introducing optimistic writes; avoid changing existing response contracts.
+- Verify Brotli and layout shifts on staging. No redesign or new animation
+  dependencies. No owned raster media requiring WebP conversion.
+- Daily automated recovery and independent backups are deferred at the owner's
+  direction. Preserve existing verified recovery points.
+- No paid infrastructure or new queue, cache service, load balancer, tracing
+  backend, or circuit breaker without measured need. No payment flow exists.
