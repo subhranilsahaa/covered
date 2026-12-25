@@ -2,7 +2,7 @@
 import {discussionTopics,topicLabel} from './community-topics.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const colors={orange:'#edaa77',lime:'#d4e897',blue:'#9ed0fc',lavender:'#efb6cd',rose:'#efb6bd',slate:'#aeb7c9'};
-export function avatarHTML(name,key,googleURL){if(key==='google'){try{const u=new URL(googleURL);if(u.protocol==='https:'&&u.hostname.endsWith('.googleusercontent.com')&&!u.username&&!u.password)return '<div class="avatar"><img alt="" referrerpolicy="no-referrer" src="'+esc(u.href)+'"></div>';}catch{}}return '<div class="avatar" style="background:'+(colors[key]||colors.orange)+'">'+esc((name||'S')[0].toUpperCase())+'</div>';}
+export function avatarHTML(name,key,googleURL){if(key==='google'){try{const u=new URL(googleURL);if(u.protocol==='https:'&&u.hostname.endsWith('.googleusercontent.com')&&!u.username&&!u.password)return '<div class="avatar"><img alt="" referrerpolicy="no-referrer" loading="lazy" decoding="async" width="64" height="64" src="'+esc(u.href)+'"></div>';}catch{}}return '<div class="avatar" style="background:'+(colors[key]||colors.orange)+'">'+esc((name||'S')[0].toUpperCase())+'</div>';}
 export const roleBadge=role=>role==='master'?'<span class="role-badge master">Master Admin</span>':role==='admin'?'<span class="role-badge delegated">Admin</span>':'';
 const btn=(label,action,cls='',more='')=>'<button class="btn '+cls+'" data-action="'+esc(action)+'" '+more+'>'+esc(label)+'</button>';
 const date=v=>esc(new Date(v).toLocaleString());
