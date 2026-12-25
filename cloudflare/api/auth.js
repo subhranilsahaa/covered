@@ -1,9 +1,10 @@
-import {handleAuthProxyRequest} from '@neon/auth/server';
+import {handleAuthProxyRequest,resolveNeonAuthLogging} from '@neon/auth/server';
+const safeAuthLog=resolveNeonAuthLogging({logLevel:'silent'});
 import {ApiError,requireThat,json,readJSON,object,googleAvatar} from './security.js';
 
 function config(env,request,path){
   requireThat(env.NEON_AUTH_URL&&env.NEON_AUTH_COOKIE_SECRET?.length>=32,503,'Authentication is not configured');
-  return {request,path,baseUrl:env.NEON_AUTH_URL,cookieSecret:env.NEON_AUTH_COOKIE_SECRET,sameSite:'lax',sessionDataTtl:60};
+  return {request,path,baseUrl:env.NEON_AUTH_URL,cookieSecret:env.NEON_AUTH_COOKIE_SECRET,sameSite:'lax',sessionDataTtl:60,log:safeAuthLog};
 }
 function noStore(response){const headers=new Headers(response.headers);headers.set('Cache-Control','no-store');headers.delete('set-auth-token');headers.delete('set-auth-jwt');return new Response(response.body,{status:response.status,headers});}
 function copyCookies(source,target){for(const cookie of source.headers.getSetCookie())target.append('Set-Cookie',cookie);}

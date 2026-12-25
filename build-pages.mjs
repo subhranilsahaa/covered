@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 await fs.rm('web-dist',{recursive:true,force:true});
 await fs.mkdir('web-dist',{recursive:true});
-for(const name of ['index.html','style.css','app.js','data.js','community.js','curriculum.js','semester-one.js','staff.js','community-topics.js','social.js','icons.js','appearance.js','backrow.svg']){
+for(const name of ['index.html','style.css','app.js','api-client.js','data.js','community.js','curriculum.js','semester-one.js','staff.js','community-topics.js','social.js','icons.js','appearance.js','backrow.svg']){
   let content=await fs.readFile('src/'+name,'utf8');
   if(name==='index.html')content=content.replace('<head>','<head><meta name="covered-mode" content="production">');
   await fs.writeFile('web-dist/'+name,content);
