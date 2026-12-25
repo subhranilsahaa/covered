@@ -64,6 +64,8 @@ export function createCommunity({api,render,toast,modal,close,confirmAction=wind
       '</div></div></div>'+commentArea(p)+'</article>';
   }
   function page(){
+    const initialLoading=loading&&!posts.length?'<div class="discussion-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>':'';
+
     if(view==='blocks')return '<div class="subpage"><h1>Blocked students</h1><p>Blocked accounts and their posts are hidden from you.</p>'+btn('Back to discussions','community:feed')+(error?'<div class="notice">'+esc(error)+'</div>':'')+'<div class="list">'+(blocks.length?blocks.map(b=>'<div class="item row"><div class="grow"><b>'+esc(b.display_name)+'</b><div class="small muted">@'+esc(b.username)+'</div></div>'+btn('Unblock','community:unblock:'+(b.student_id||b.username))+'</div>').join(''):'<div class="empty">No blocked accounts.</div>')+'</div></div>';
     return '<div class="subpage community-space"><header class="community-heading"><div><h1>Student discussions</h1><p>Ask questions, share resources, and learn together.</p></div>'+(canPublish()?btn('＋ New post','community:compose','primary'):'')+'</header>'+
       (!canPublish()?'<div class="notice">Master Admin preview · Student publishing is disabled. Enable it in Admin studio → Reports when ready.</div>':'')+
@@ -72,7 +74,7 @@ export function createCommunity({api,render,toast,modal,close,confirmAction=wind
       '<div class="discussion-filters"><form class="discussion-search" data-form="community:search"><input maxlength="120" name="q" value="'+esc(q)+'" placeholder="Search discussions" aria-label="Search discussions"><button class="btn" type="submit">Search</button></form>'+
       '<label class="sort-control"><span class="small muted">Sort by</span><select aria-label="Sort discussions" id="discussion-sort">'+sorts.map(([id,label])=>'<option value="'+id+'" '+(sort===id?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'+btn('Refresh','community:refresh','ghost')+(canPublish()?btn('Blocked','community:blocks','ghost'):'')+'</div></div>'+
       (error?'<div class="notice" role="alert">'+esc(error)+'</div>':'')+
-      '<div class="discussion-list">'+posts.map(postCard).join('')+(loading?'<div class="notice">Loading discussions…</div>':(!posts.length?'<div class="empty"><strong>No discussions here yet.</strong><span>Try another topic or filter'+(canPublish()?', or start the conversation.':'.')+'</span></div>':''))+'</div>'+
+      '<div class="discussion-list" aria-busy="'+loading+'">'+posts.map(postCard).join('')+(loading?'<div class="notice" role="status">Loading discussions…</div>'+initialLoading:(!posts.length?'<div class="empty"><strong>No discussions here yet.</strong><span>Try another topic or filter'+(canPublish()?', or start the conversation.':'.')+'</span></div>':''))+'</div>'+
       (next!==null&&!loading?btn('Load more discussions','community:more'):'')+'</div>';
   }
   async function moderationLoad(){try{const data=await api('/api/community/moderation');reports=data.reports;moderationEnabled=data.enabled;render();}catch(e){toast(e.message);}}
