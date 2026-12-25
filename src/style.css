@@ -173,3 +173,5 @@ body.amoled .hero:before{opacity:.075}
 .top [aria-label="Appearance settings"]{display:grid;place-items:center}
 .top [aria-label="Appearance settings"] .nav-icon{width:19px;height:19px}
 @media(max-width:480px){.appearance-colours{grid-template-columns:repeat(4,minmax(0,1fr))}.appearance-colour{font-size:11px}.appearance-mode{padding:7px 4px;font-size:11px}.mode-preview{height:55px}}
+
+.google-login-help{color:var(--muted);font-size:.82rem;text-align:left;line-height:1.5;margin:0 0 8px}.google-login-help summary{cursor:pointer;font-weight:600;color:var(--fg);padding:8px 0}.google-login-help p{margin:6px 0 10px}.google-login-help summary:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:4px}

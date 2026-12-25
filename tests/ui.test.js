@@ -224,3 +224,30 @@ test('university programme selector and optional paper controls are functional o
   await wait(()=>saves.length>0);assert.equal(saves.at(-1).settings.electives[electiveKey(a)],a.id);
  }finally{await window.happyDOM.close();}
 });
+
+test('Google sign-in recovery remains optional and preserves the JSON-key controls',async()=>{
+  const window=new Window({url:'https://covered.example.org/?auth_error=1'});window.confirm=()=>true;
+  window.document.write('<html><head><meta name="covered-mode" content="production"></head><body><div id="app"></div><div id="toast"></div><dialog id="dialog"></dialog></body></html>');
+  Object.assign(globalThis,{window,document:window.document,location:window.location,FormData:window.FormData,confirm:()=>true});
+  const calls=[];
+  globalThis.fetch=async (url,options={})=>{calls.push(url);return Response.json({error:'Sign in required'},{status:401});};
+  try{
+    await import('../src/app.js?google-recovery');
+    await wait(()=>document.querySelector('#google-login'));
+    assert.match(document.querySelector('.auth-card').textContent,/Google sign-in could not be completed/);
+    const help=document.querySelector('.google-login-help');
+    assert.ok(help.open);
+    assert.match(help.textContent,/Use secure DNS/);
+    assert.match(help.textContent,/same Google account/);
+    assert.ok(document.querySelector('#key-create'));
+    assert.ok(document.querySelector('#key-login'));
+    assert.deepEqual(calls,['/api/state']);
+    const button=document.querySelector('#google-login');
+    button.disabled=true;
+    const show=new window.Event('pageshow');
+    Object.defineProperty(show,'persisted',{value:true});
+    window.dispatchEvent(show);
+    assert.equal(button.disabled,false);
+    assert.deepEqual(calls,['/api/state']);
+  }finally{await window.happyDOM.close();}
+});
